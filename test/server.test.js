@@ -193,3 +193,29 @@ test('cross-site pages cannot open the room socket', async () => {
   assert.equal(outcome, 'refused');
   ws.terminate();
 });
+
+test('socket-only mode answers on /api/ws behind a proxy and serves no files', async () => {
+  const hub = createCoSpaceServer({ staticDir: false, trustProxy: true, inviteCodes: ['WARM42'] });
+  const p = await hub.listen(0, '127.0.0.1');
+
+  const res = await fetch(`http://127.0.0.1:${p}/index.html`);
+  assert.equal(res.status, 426);
+
+  const attempt = (headers) =>
+    new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${p}/api/ws`, { headers });
+      ws.once('open', () => resolve(ws));
+      ws.once('error', () => resolve(null));
+    });
+
+  // The page's origin matches the public host the proxy forwards, not the internal one.
+  const ws = await attempt({ origin: 'https://cospace.example', 'x-forwarded-host': 'cospace.example' });
+  assert.ok(ws, 'same-site page is let in');
+  const joined = new Promise((resolve) => ws.once('message', (raw) => resolve(JSON.parse(raw.toString()))));
+  ws.send(JSON.stringify({ t: 'join', code: 'WARM42', name: 'Ada' }));
+  assert.equal((await joined).t, 'joined');
+  ws.close();
+
+  assert.equal(await attempt({ origin: 'https://evil.example', 'x-forwarded-host': 'cospace.example' }), null);
+  await hub.close();
+});

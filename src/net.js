@@ -1,5 +1,18 @@
 // Thin WebSocket client: JSON messages in, typed events out.
 
+/**
+ * Where the room server lives. By default it is this site (/ws, or /api/ws on
+ * Vercel). Set VITE_SERVER_URL at build time when the room server runs somewhere
+ * else, e.g. https://rooms.example.com.
+ */
+function socketUrl() {
+  const configured = import.meta.env.VITE_SERVER_URL;
+  const url = new URL(configured || __COSPACE_SOCKET_PATH__, location.href);
+  if (configured && url.pathname === '/') url.pathname = '/ws';
+  url.protocol = url.protocol === 'https:' || url.protocol === 'wss:' ? 'wss:' : 'ws:';
+  return url.href;
+}
+
 export class Net {
   constructor() {
     this.ws = null;
@@ -23,8 +36,7 @@ export class Net {
   connect() {
     this.close();
     return new Promise((resolve, reject) => {
-      const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-      const ws = new WebSocket(`${scheme}://${location.host}/ws`);
+      const ws = new WebSocket(socketUrl());
       this.ws = ws;
       let opened = false;
       ws.addEventListener('open', () => {

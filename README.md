@@ -55,7 +55,7 @@ For development, `npm run dev` runs the room server and Vite with hot reload tog
 
 ## Invite your friends
 
-Your friends need to reach the server over **HTTPS**: browsers only allow microphone and screen capture on secure pages (localhost is the one exception). Any host that runs a long-lived Node process and supports WebSockets will do, for example Render, Railway, Fly.io or a small VPS behind Caddy. Serverless platforms that cannot hold a WebSocket open will not work.
+Your friends need to reach the server over **HTTPS**: browsers only allow microphone and screen capture on secure pages (localhost is the one exception). The best fit is any host that runs a long-lived Node process and supports WebSockets, for example Render, Railway, Fly.io or a small VPS behind Caddy. Vercel also works, with some limits (see below).
 
 A `Dockerfile` is included:
 
@@ -68,6 +68,20 @@ docker run -p 3000:3000 -e INVITE_CODES=WARM42 cospace
 ```
 
 Once it is up, share the link from the invite button, or just the code.
+
+### Deploy on Vercel
+
+Import the repository in Vercel and deploy; `vercel.json` has the settings. Vercel serves the built client, and the room server runs as the function in `api/ws.js` (WebSockets on Vercel Functions need Fluid compute, which is on by default for new projects).
+
+It works for a few friends, but Vercel is not a long-lived server, so:
+
+- **Connections are cut when the function reaches its maximum duration**: 5 minutes on Hobby. The client reconnects by itself within a second or two and keeps your microphone on, but a screen share has to be started again. On Pro you can raise `maxDuration` in `vercel.json` up to 800.
+- **Rooms live in the memory of one function instance.** Vercel does not promise that everyone reaches the same instance, and an idle instance is discarded, which forgets rooms opened with "Open a new room". Set `INVITE_CODES` in the project's environment variables so a code always works. If friends who used the same code cannot see each other, they landed on different instances; that is the cue to move the room server to an always-on host.
+
+For regular use, keep the client on Vercel and run the room server (`npm start` or the Docker image) on an always-on host:
+
+1. On the room server, set `ALLOWED_ORIGINS` to your Vercel site, e.g. `https://cospace.vercel.app`.
+2. In the Vercel project, set `VITE_SERVER_URL` to the room server, e.g. `https://rooms.example.com`, and redeploy.
 
 ## Configuration
 
@@ -82,6 +96,7 @@ All optional. Set them as environment variables or in a `.env` file (see `.env.e
 | `TRUST_PROXY` | `false` | Set to `true` behind a reverse proxy so rate limiting sees real addresses. |
 | `ALLOWED_ORIGINS` | same origin | Extra origins allowed to open the room socket. |
 | `ICE_SERVERS` | Google STUN | WebRTC ICE servers as JSON. Add a TURN server if some friends cannot connect. |
+| `VITE_SERVER_URL` | this site | Build-time only: where the client finds the room server when it is hosted somewhere else. |
 
 Add `?quality=high` or `?quality=low` to the page URL to pin the visual quality. By default it starts high and sheds effects if the frame rate drops.
 
@@ -103,6 +118,7 @@ Add `?quality=high` or `?quality=low` to the page URL to pin the visual quality.
 
 ```
 server/index.js        HTTP static server + WebSocket room hub (codes, presence, chat, signalling)
+api/ws.js, vercel.json The same room hub as a Vercel Function
 src/main.js            Wires the scene, network and media together; the frame loop
 src/net.js             WebSocket client
 src/rtc.js             WebRTC mesh: microphone, screen share, speaking detection

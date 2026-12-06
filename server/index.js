@@ -73,9 +73,25 @@ function parseIceServers(raw) {
   }
 }
 
+// The room socket answers on /ws, and on /api/ws where the hub runs as a Vercel Function.
+const SOCKET_PATHS = new Set(['/ws', '/api/ws']);
+
+/** Server options from environment variables (see .env.example). */
+export function optionsFromEnv(env = process.env) {
+  return {
+    maxPeers: env.MAX_PEERS ? Number(env.MAX_PEERS) : undefined,
+    allowCreate: env.ALLOW_ROOM_CREATION !== 'false',
+    inviteCodes: env.INVITE_CODES ? env.INVITE_CODES.split(',') : [],
+    trustProxy: env.TRUST_PROXY === 'true' || env.TRUST_PROXY === '1',
+    allowedOrigins: env.ALLOWED_ORIGINS ? env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean) : null,
+    iceServers: parseIceServers(env.ICE_SERVERS),
+  };
+}
+
 export function createCoSpaceServer(options = {}) {
   const config = {
-    staticDir: options.staticDir ?? path.resolve(__dirname, '../dist'),
+    // `false` turns the built-in static file server off (socket-only deployments).
+    staticDir: options.staticDir === false ? null : (options.staticDir ?? path.resolve(__dirname, '../dist')),
     maxPeers: options.maxPeers ?? 12,
     roomTtlMs: options.roomTtlMs ?? 15 * 60 * 1000,
     allowCreate: options.allowCreate ?? true,
@@ -116,6 +132,11 @@ export function createCoSpaceServer(options = {}) {
     if (url.pathname === '/healthz') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+      return;
+    }
+    if (!config.staticDir) {
+      res.writeHead(426, { 'content-type': 'text/plain; charset=utf-8', upgrade: 'websocket' });
+      res.end('This endpoint only speaks WebSocket.');
       return;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -167,7 +188,7 @@ export function createCoSpaceServer(options = {}) {
 
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
-    if (url.pathname !== '/ws' || !originAllowed(req)) {
+    if (!SOCKET_PATHS.has(url.pathname) || !originAllowed(req)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;
@@ -180,7 +201,10 @@ export function createCoSpaceServer(options = {}) {
     if (!origin) return true; // non-browser clients; browsers always send it
     if (config.allowedOrigins) return config.allowedOrigins.includes(origin);
     try {
-      return new URL(origin).host === req.headers.host;
+      const host = new URL(origin).host;
+      if (host === req.headers.host) return true;
+      // Behind a platform proxy the public host name arrives in x-forwarded-host.
+      return config.trustProxy && host === req.headers['x-forwarded-host'];
     } catch {
       return false;
     }
@@ -460,14 +484,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     /* no .env file: configuration comes from the environment */
   }
   const env = process.env;
-  const app = createCoSpaceServer({
-    maxPeers: env.MAX_PEERS ? Number(env.MAX_PEERS) : undefined,
-    allowCreate: env.ALLOW_ROOM_CREATION !== 'false',
-    inviteCodes: env.INVITE_CODES ? env.INVITE_CODES.split(',') : [],
-    trustProxy: env.TRUST_PROXY === 'true' || env.TRUST_PROXY === '1',
-    allowedOrigins: env.ALLOWED_ORIGINS ? env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()) : null,
-    iceServers: parseIceServers(env.ICE_SERVERS),
-  });
+  const app = createCoSpaceServer(optionsFromEnv(env));
   const port = Number(env.PORT) || 3000;
   app.listen(port, env.HOST).then((actual) => {
     console.log(`[cospace] listening on http://localhost:${actual}`);
