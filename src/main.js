@@ -161,6 +161,7 @@ net.on('error', ({ reason }) => {
 net.on('joined', (msg) => {
   const rejoin = room !== null;
   const previous = room?.me;
+  const hadMic = rejoin && !room.rtc.micMuted;
   teardown();
 
   const rtc = new Rtc({
@@ -195,6 +196,7 @@ net.on('joined', (msg) => {
     reconnecting = false;
     lastSent = null; // push our position to everyone again
     ui.toast('Back in the room');
+    if (hadMic) setMic(true); // a dropped connection should not mute you
     return;
   }
 
@@ -312,6 +314,26 @@ function applyPresenter(presenter) {
   room.rtc.setPresenter(presenter);
 }
 
+async function setMic(want) {
+  const current = room;
+  try {
+    await current.rtc.setMic(want);
+  } catch (err) {
+    console.warn(err);
+    ui.toast(
+      err?.name === 'NotAllowedError'
+        ? 'Microphone access was blocked. Allow it in your browser to talk.'
+        : 'No microphone found.',
+    );
+    return;
+  }
+  if (room !== current) return; // left or reconnected while the browser was asking
+  room.me.setMic(want);
+  ui.setMicButton(want);
+  net.send({ t: 'mic', on: want });
+  refreshPeople();
+}
+
 function stopSharing() {
   if (!room?.rtc.screenStream) return;
   room.rtc.stopScreen();
@@ -368,24 +390,8 @@ ui.initHud({
     me.yaw = SEATS[i].yaw;
   },
 
-  toggleMic: async () => {
-    if (!room) return;
-    const want = room.rtc.micMuted;
-    try {
-      await room.rtc.setMic(want);
-    } catch (err) {
-      console.warn(err);
-      ui.toast(
-        err?.name === 'NotAllowedError'
-          ? 'Microphone access was blocked. Allow it in your browser to talk.'
-          : 'No microphone found.',
-      );
-      return;
-    }
-    room.me.setMic(want);
-    ui.setMicButton(want);
-    net.send({ t: 'mic', on: want });
-    refreshPeople();
+  toggleMic: () => {
+    if (room) setMic(room.rtc.micMuted);
   },
 
   toggleScreen: async () => {
