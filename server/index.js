@@ -10,14 +10,18 @@ import { fileURLToPath } from 'node:url';
 import { randomInt, randomUUID } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 
+import { parseMedia } from '../shared/media.js';
+import { MAX_SEATS, clampToLevel, spawnPoint } from '../shared/room.js';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // No 0/O, 1/I/L: codes get read aloud and typed on phones.
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 6;
 
-// Walkable area of the office, in metres. Mirrors src/scene/layout.js.
-const BOUNDS = { x: 6.6, z: 4.6 };
+// The TV: how many links can wait in "up next", and the longest position we accept.
+const MAX_QUEUE = 20;
+const MAX_POSITION = 24 * 3600;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -92,7 +96,7 @@ export function createCoSpaceServer(options = {}) {
   const config = {
     // `false` turns the built-in static file server off (socket-only deployments).
     staticDir: options.staticDir === false ? null : (options.staticDir ?? path.resolve(__dirname, '../dist')),
-    maxPeers: options.maxPeers ?? 12,
+    maxPeers: options.maxPeers ?? 16,
     roomTtlMs: options.roomTtlMs ?? 15 * 60 * 1000,
     allowCreate: options.allowCreate ?? true,
     inviteCodes: (options.inviteCodes ?? []).map(normalizeCode).filter((c) => c.length >= 4),
@@ -116,6 +120,8 @@ export function createCoSpaceServer(options = {}) {
       persistent,
       peers: new Map(),
       presenter: null,
+      // What is on the TV. While `playing`, the position is `pos` plus the time since `at`.
+      tv: { item: null, playing: false, pos: 0, at: 0, queue: [], seq: 0 },
       history: [],
       expiry: null,
     };
@@ -226,7 +232,7 @@ export function createCoSpaceServer(options = {}) {
       room: null,
       name: 'Guest',
       color: '#e8a25c',
-      state: { p: [0, -3.6], r: 0, a: 0, s: -1 },
+      state: { p: spawnPoint(0), l: 0, r: 0, a: 0, s: -1 },
       mic: false,
       alive: true,
       tokens: 80,
@@ -318,11 +324,13 @@ export function createCoSpaceServer(options = {}) {
     switch (msg.t) {
       case 'move': {
         if (!Array.isArray(msg.p) || !finite(msg.p[0]) || !finite(msg.p[1]) || !finite(msg.r)) return;
+        const l = msg.l === 1 ? 1 : 0; // which floor of the house
         client.state = {
-          p: [clamp(msg.p[0], -BOUNDS.x, BOUNDS.x), clamp(msg.p[1], -BOUNDS.z, BOUNDS.z)],
+          p: clampToLevel(msg.p[0], msg.p[1], l),
+          l,
           r: msg.r,
           a: msg.a === 1 || msg.a === 2 ? msg.a : 0,
-          s: Number.isInteger(msg.s) && msg.s >= 0 && msg.s < 64 ? msg.s : -1,
+          s: Number.isInteger(msg.s) && msg.s >= 0 && msg.s < MAX_SEATS ? msg.s : -1,
         };
         broadcast(room, { t: 'move', id: client.id, ...client.state }, client);
         return;
@@ -355,6 +363,11 @@ export function createCoSpaceServer(options = {}) {
           }
           if (typeof msg.streamId !== 'string' || msg.streamId.length > 128) return;
           room.presenter = { id: client.id, streamId: msg.streamId };
+          // The big screen is one screen: a presentation puts the film on hold.
+          if (room.tv.item && room.tv.playing) {
+            holdTv(room);
+            broadcastTv(room, 'pause', null);
+          }
         } else {
           if (!room.presenter || room.presenter.id !== client.id) return;
           room.presenter = null;
@@ -362,11 +375,119 @@ export function createCoSpaceServer(options = {}) {
         broadcast(room, { t: 'screen', presenter: room.presenter });
         return;
       }
+      case 'tv':
+        return onTv(client, room, msg);
       case 'signal': {
         const target = typeof msg.to === 'string' ? room.peers.get(msg.to) : null;
         if (!target || !msg.data || typeof msg.data !== 'object') return;
         send(target, { t: 'signal', from: client.id, data: msg.data });
         return;
+      }
+      default:
+        return;
+    }
+  }
+
+  // ------------------------------------------------------------------ TV ---
+
+  const tvPosition = (tv, now = Date.now()) => (tv.playing ? tv.pos + (now - tv.at) / 1000 : tv.pos);
+
+  const tvSnapshot = (tv) => ({ item: tv.item, playing: tv.playing, pos: tv.pos, at: tv.at, queue: tv.queue });
+
+  function broadcastTv(room, op, client) {
+    broadcast(room, { t: 'tv', tv: tvSnapshot(room.tv), now: Date.now(), op, by: client ? client.id : null });
+  }
+
+  /** Freeze the picture where it is. */
+  function holdTv(room, pos) {
+    const tv = room.tv;
+    const now = Date.now();
+    tv.pos = finite(pos) ? clamp(pos, 0, MAX_POSITION) : tvPosition(tv, now);
+    tv.playing = false;
+    tv.at = now;
+  }
+
+  function startTv(room, item) {
+    const tv = room.tv;
+    tv.item = item;
+    tv.pos = item ? item.start : 0;
+    tv.at = Date.now();
+    // Nothing plays over a presentation; it is ready for when the presenter is done.
+    tv.playing = Boolean(item) && !room.presenter;
+  }
+
+  function makeTvItem(room, client, msg) {
+    const media = parseMedia(msg.url);
+    if (!media) return null;
+    room.tv.seq += 1;
+    return { key: `m${room.tv.seq}`, ...media, title: cleanText(msg.title, 120), by: client.name };
+  }
+
+  function onTv(client, room, msg) {
+    const tv = room.tv;
+    const presenting = room.presenter ? (room.peers.get(room.presenter.id)?.name ?? 'Someone') : null;
+    const deny = (reason, extra = {}) => send(client, { t: 'tv-denied', reason, ...extra });
+
+    switch (msg.op) {
+      case 'load':
+      case 'queue': {
+        const later = msg.op === 'queue' && tv.item;
+        if (!later && msg.op === 'load' && presenting) return deny('presenting', { by: presenting });
+        if (later && tv.queue.length >= MAX_QUEUE) return deny('queue-full');
+        const item = makeTvItem(room, client, msg);
+        if (!item) return deny('bad-link');
+        if (later) tv.queue.push(item);
+        else startTv(room, item);
+        return broadcastTv(room, later ? 'queue' : 'load', client);
+      }
+      case 'play': {
+        if (!tv.item || tv.playing) return;
+        if (presenting) return deny('presenting', { by: presenting });
+        if (finite(msg.pos)) tv.pos = clamp(msg.pos, 0, MAX_POSITION);
+        tv.playing = true;
+        tv.at = Date.now();
+        return broadcastTv(room, 'play', client);
+      }
+      case 'pause': {
+        if (!tv.item || !tv.playing) return;
+        holdTv(room, msg.pos);
+        return broadcastTv(room, 'pause', client);
+      }
+      case 'seek': {
+        if (!tv.item || tv.item.live || !finite(msg.pos)) return;
+        tv.pos = clamp(msg.pos, 0, MAX_POSITION);
+        tv.at = Date.now();
+        return broadcastTv(room, 'seek', client);
+      }
+      case 'ended':
+        // Every viewer reports the end of the film; only the first one counts.
+        if (!tv.item || msg.key !== tv.item.key) return;
+        startTv(room, tv.queue.shift() ?? null);
+        return broadcastTv(room, 'ended', null);
+      case 'next': {
+        if (!tv.item) return;
+        startTv(room, tv.queue.shift() ?? null);
+        return broadcastTv(room, 'next', client);
+      }
+      case 'remove': {
+        const before = tv.queue.length;
+        tv.queue = tv.queue.filter((item) => item.key !== msg.key);
+        if (tv.queue.length !== before) broadcastTv(room, 'remove', client);
+        return;
+      }
+      case 'title': {
+        // A player found out what the thing is actually called.
+        const title = cleanText(msg.title, 120);
+        const item = tv.item?.key === msg.key ? tv.item : tv.queue.find((q) => q.key === msg.key);
+        if (!item || item.title || !title) return;
+        item.title = title;
+        return broadcastTv(room, 'title', null);
+      }
+      case 'stop': {
+        if (!tv.item && !tv.queue.length) return;
+        tv.queue = [];
+        startTv(room, null);
+        return broadcastTv(room, 'stop', client);
       }
       default:
         return;
@@ -400,13 +521,7 @@ export function createCoSpaceServer(options = {}) {
     client.name = cleanText(msg.name, 20) || 'Guest';
     client.color = cleanColor(msg.color);
     // Spread arrivals out in front of the door so nobody spawns inside a friend.
-    const slot = room.peers.size;
-    client.state = {
-      p: [clamp(-1.6 + (slot % 5) * 0.8, -BOUNDS.x, BOUNDS.x), -3.9 + Math.floor(slot / 5) * 0.7],
-      r: 0,
-      a: 0,
-      s: -1,
-    };
+    client.state = { p: spawnPoint(room.peers.size), l: 0, r: 0, a: 0, s: -1 };
     client.room = room;
     const peers = [...room.peers.values()].map(publicPeer);
     room.peers.set(client.id, client);
@@ -418,6 +533,8 @@ export function createCoSpaceServer(options = {}) {
       you: publicPeer(client),
       peers,
       presenter: room.presenter,
+      tv: tvSnapshot(room.tv),
+      now: Date.now(),
       history: room.history,
       iceServers: config.iceServers,
       maxPeers: config.maxPeers,
@@ -435,6 +552,8 @@ export function createCoSpaceServer(options = {}) {
       broadcast(room, { t: 'screen', presenter: null });
     }
     broadcast(room, { t: 'peer-leave', id: client.id });
+    // Nobody is watching: hold the film so the next person in finds it where it was left.
+    if (room.peers.size === 0 && room.tv.playing) holdTv(room);
     if (room.peers.size === 0 && !room.persistent) {
       // Keep the code alive for a while so a refresh or a late friend still gets in.
       room.expiry = setTimeout(() => {

@@ -5,18 +5,23 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 
 import { createStage } from './scene/stage.js';
-import { buildOffice } from './scene/office.js';
+import { buildHouse } from './scene/house.js';
 import { Monitor } from './scene/monitor.js';
 import { Avatar, lerpAngle } from './scene/avatar.js';
-import { SEATS, resolveCollisions } from './scene/layout.js';
+import { SEATS, MONITOR, resolveCollisions, floorHeight } from './scene/layout.js';
 import { Controls } from './controls.js';
 import { Net } from './net.js';
 import { Rtc } from './rtc.js';
+import { Tv } from './tv.js';
+import { mediaLabel } from '../shared/media.js';
 import * as ui from './ui.js';
 
-const WALK_SPEED = 2.7;
+const WALK_SPEED = 2.9;
+const RUN_SPEED = 5.4;
 const SEND_INTERVAL = 1 / 15;
 const SEAT_REACH = 1.15;
+// Where the camera settles when you sit down in front of the screen.
+const COUCH_VIEW = { alpha: -Math.PI / 2, beta: 1.37, radius: 5.4 };
 
 const ERRORS = {
   'bad-code': 'That invitation code does not match any room. Check it with whoever invited you.',
@@ -29,18 +34,17 @@ const ERRORS = {
 
 const canvas = document.getElementById('stage');
 let stage;
-let office;
+let house;
 let monitor;
 try {
   // ?quality=high pins every effect on, ?quality=low starts lean; default adapts to the frame rate.
   const quality = new URLSearchParams(location.search).get('quality');
   stage = createStage(canvas, quality === 'high' || quality === 'low' ? quality : 'auto');
-  office = buildOffice(stage.scene);
-  monitor = new Monitor(stage.scene, office);
-  stage.southDecor = office.southDecor;
+  house = buildHouse(stage.scene);
+  monitor = new Monitor(stage.scene, house);
 } catch (err) {
   console.error(err);
-  ui.fatal('CoSpace needs WebGL 2 to draw the office, and this browser would not start it.');
+  ui.fatal('CoSpace needs WebGL 2 to draw the house, and this browser would not start it.');
   throw err;
 }
 const { scene, engine, camera } = stage;
@@ -66,6 +70,96 @@ marker.isPickable = false;
 marker.setEnabled(false);
 
 engine.runRenderLoop(() => scene.render());
+
+// ------------------------------------------------------------------ TV ---
+
+const tv = new Tv({
+  layer: document.getElementById('tv-layer'),
+  send: (message) => net.send({ t: 'tv', ...message }),
+  onChange: () => refreshTv(),
+});
+let tvTheater = false;
+let mood = 0; // 0: the house as it is. 1: living room down low for a film.
+
+/** True while the TV, not someone's shared screen, has the big screen. */
+const tvIsOn = () => Boolean(room && tv.item && !room.presenter);
+
+function refreshTv() {
+  const view = tv.view();
+  const on = tvIsOn();
+  monitor.setTv(on, view.playing);
+  tv.setShown(on);
+  if (!on && tvTheater) setTvTheater(false);
+  ui.tv.render(view, { presenter: room?.presenter ? nameOf(room.presenter.id) : null });
+  ui.theater.setTv(on);
+}
+
+function setTvTheater(on) {
+  on = on && tvIsOn();
+  if (tvTheater === on) return;
+  tvTheater = on;
+  tv.setTheater(on);
+  ui.tv.setTheater(on, tv.view().title);
+}
+
+// The player has to be laid over the screen with this frame's camera, not last frame's.
+scene.onAfterRenderObservable.add(() => {
+  if (monitor.isWindow) tv.place(monitor.layerTransform(tv.size.w, tv.size.h));
+});
+
+const clock = (seconds) => {
+  const s = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(s / 60) % 60;
+  const h = Math.floor(s / 3600);
+  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** Say what just happened to the TV, when it was somebody else's doing. */
+function announceTv({ op, by, tv: state }) {
+  if (!by || by === room.id) return;
+  by = nameOf(by);
+  const what = state.item ? state.item.title || mediaLabel(state.item) : '';
+  const last = state.queue[state.queue.length - 1];
+  const text = {
+    load: `${by} put on ${what}`,
+    queue: last ? `${by} added ${last.title || mediaLabel(last)} to up next` : '',
+    play: `${by} pressed play`,
+    pause: `${by} paused the TV`,
+    seek: `${by} skipped to ${clock(state.pos)}`,
+    next: what ? `${by} skipped to ${what}` : `${by} turned the TV off`,
+    stop: `${by} turned the TV off`,
+  }[op];
+  if (text) ui.toast(text);
+}
+
+net.on('tv', (msg) => {
+  if (!room) return;
+  tv.noteClock(msg.now);
+  tv.apply(msg.tv);
+  refreshTv();
+  announceTv(msg);
+});
+
+net.on('tv-denied', ({ reason, by }) => {
+  if (reason === 'bad-link') ui.tv.error('That link is not one the TV can play. Paste a YouTube, Vimeo or Twitch link, or a link to a video file.');
+  else if (reason === 'queue-full') ui.tv.error('Up next is full. Wait for one to finish, or remove one.');
+  else if (reason === 'presenting') ui.toast(`${by ?? 'Someone'} is sharing their screen. The TV comes back when they stop.`);
+});
+
+ui.tv.init({
+  load: (url) => net.send({ t: 'tv', op: 'load', url }),
+  queue: (url) => net.send({ t: 'tv', op: 'queue', url }),
+  toggle: () => tv.toggle(),
+  seek: (seconds) => tv.seekTo(seconds),
+  skip: (seconds) => tv.skip(seconds),
+  next: () => net.send({ t: 'tv', op: 'next' }),
+  remove: (key) => net.send({ t: 'tv', op: 'remove', key }),
+  stop: () => net.send({ t: 'tv', op: 'stop' }),
+  volume: (volume) => tv.setVolume(volume),
+  sound: () => tv.turnSoundOn(),
+  theater: (on) => setTvTheater(on ?? !tvTheater),
+  isOn: tvIsOn,
+});
 
 // --------------------------------------------------------------- lobby ---
 
@@ -115,8 +209,8 @@ function nameOf(id) {
 
 function addPeer(info, announce) {
   if (room.peers.has(info.id)) return;
-  const avatar = new Avatar(scene, office.shadow, { id: info.id, name: info.name, color: info.color, x: info.p[0], z: info.p[1], yaw: info.r });
-  avatar.setTarget(info.p[0], info.p[1], info.r, info.a, info.s);
+  const avatar = new Avatar(scene, house, { id: info.id, name: info.name, color: info.color, x: info.p[0], z: info.p[1], yaw: info.r, level: info.l ?? 0 });
+  avatar.setTarget(info.p[0], info.p[1], info.r, info.a, info.s, info.l ?? 0);
   avatar.setMic(info.mic);
   room.peers.set(info.id, { avatar, name: info.name, color: info.color, mic: info.mic });
   room.rtc.addPeer(info.id);
@@ -143,6 +237,8 @@ function teardown() {
   ui.theater.setStream(null);
   ui.setMicButton(false);
   ui.setScreenButton(false);
+  tv.apply({ item: null, playing: false, pos: 0, at: 0, queue: [], seq: 0 });
+  setTvTheater(false);
 }
 
 net.on('error', ({ reason }) => {
@@ -177,7 +273,7 @@ net.on('joined', (msg) => {
 
   let me = previous;
   if (!me) {
-    me = new Avatar(scene, office.shadow, { id: msg.id, name: msg.you.name, color: msg.you.color, isLocal: true, x: msg.you.p[0], z: msg.you.p[1], yaw: msg.you.r });
+    me = new Avatar(scene, house, { id: msg.id, name: msg.you.name, color: msg.you.color, isLocal: true, x: msg.you.p[0], z: msg.you.p[1], yaw: msg.you.r });
   } else {
     me.id = msg.id;
     me.setMic(false);
@@ -186,6 +282,9 @@ net.on('joined', (msg) => {
   room = { id: msg.id, code: msg.code, roomName: msg.roomName, me, peers: new Map(), rtc, presenter: null };
   for (const peer of msg.peers) addPeer(peer, false);
   applyPresenter(msg.presenter);
+  tv.noteClock(msg.now);
+  tv.apply(msg.tv);
+  refreshTv();
   refreshPeople();
   ui.setRoom(room);
   const params = new URLSearchParams(location.search);
@@ -206,6 +305,7 @@ net.on('joined', (msg) => {
       ? `You joined ${msg.roomName}. ${msg.peers.length === 1 ? `${msg.peers[0].name} is here.` : `${msg.peers.length} others are here.`}`
       : `Welcome to ${msg.roomName}. Share the code ${msg.code} to bring friends in.`,
   );
+  if (tv.item) ui.chatSystem(`The TV is on: ${tv.view().title}.`);
   stage.followTarget.set(me.x, 1.3, me.z);
   ui.enterRoomUi();
   stage.enterRoom(() => {
@@ -250,7 +350,7 @@ net.on('peer-leave', ({ id }) => {
 });
 
 net.on('move', (m) => {
-  room?.peers.get(m.id)?.avatar.setTarget(m.p[0], m.p[1], m.r, m.a, m.s);
+  room?.peers.get(m.id)?.avatar.setTarget(m.p[0], m.p[1], m.r, m.a, m.s, m.l ?? 0);
 });
 
 net.on('chat', (m) => {
@@ -278,6 +378,7 @@ net.on('screen', ({ presenter }) => {
   if (!room) return;
   const before = room.presenter;
   applyPresenter(presenter);
+  refreshTv();
   refreshPeople();
   if (presenter && presenter.id !== room.id) ui.toast(`${nameOf(presenter.id)} is sharing on the big screen`);
   else if (!presenter && before && before.id !== room.id) ui.toast(`${nameOf(before.id)} stopped sharing`);
@@ -350,6 +451,7 @@ function nearestSeat() {
   let best = -1;
   let bestD = SEAT_REACH;
   SEATS.forEach((seat, i) => {
+    if (seat.l !== me.level) return;
     const d = Math.hypot(seat.x - me.x, seat.z - me.z);
     if (d >= bestD) return;
     for (const p of room.peers.values()) if (p.avatar.anim === 2 && p.avatar.seat === i) return; // taken
@@ -362,7 +464,7 @@ function nearestSeat() {
 function stand() {
   const me = room.me;
   const seat = SEATS[me.seat];
-  if (seat) [me.x, me.z] = resolveCollisions(seat.exit[0], seat.exit[1]);
+  if (seat) [me.x, me.z, me.level] = resolveCollisions(seat.exit[0], seat.exit[1], seat.l);
   me.anim = 0;
   me.seat = -1;
 }
@@ -388,6 +490,8 @@ ui.initHud({
     me.x = SEATS[i].x;
     me.z = SEATS[i].z;
     me.yaw = SEATS[i].yaw;
+    // In front of the screen, turn the camera to face it too.
+    if (SEATS[i].screen) stage.glideTo(COUCH_VIEW);
   },
 
   toggleMic: () => {
@@ -473,11 +577,12 @@ scene.onBeforeRenderObservable.add(() => {
 
       if (speed > 0.01) {
         const len = Math.hypot(dx, dz) || 1;
-        const step = WALK_SPEED * speed * dt;
-        const [nx, nz] = resolveCollisions(me.x + (dx / len) * step, me.z + (dz / len) * step);
+        const step = (input.run && input.active ? RUN_SPEED : WALK_SPEED) * speed * dt;
+        const [nx, nz, level] = resolveCollisions(me.x + (dx / len) * step, me.z + (dz / len) * step, me.level);
         const moved = Math.hypot(nx - me.x, nz - me.z);
         me.x = nx;
         me.z = nz;
+        me.level = level;
         me.yaw = lerpAngle(me.yaw, Math.atan2(dx, dz), 1 - Math.exp(-dt * 12));
         me.anim = moved > step * 0.25 ? 1 : 0;
         // Tap-to-walk into furniture: give up rather than moonwalk forever.
@@ -491,28 +596,35 @@ scene.onBeforeRenderObservable.add(() => {
 
   marker.setEnabled(Boolean(controls.destination));
   if (controls.destination) {
-    marker.position.set(controls.destination.x, 0.03, controls.destination.z);
+    marker.position.set(controls.destination.x, floorHeight(controls.destination.x, controls.destination.z, me.level) + 0.03, controls.destination.z);
     marker.scaling.setAll(1 + Math.sin(stage.time * 6) * 0.08);
   }
 
   me.update(dt);
   for (const peer of room.peers.values()) peer.avatar.update(dt);
   stage.followTarget.set(me.x, 1.3 + me.root.position.y, me.z);
+  stage.level = controls.level = me.level;
+
+  // The TV: keep it in step, and bring the living room down while a film plays.
+  tv.tick(dt);
+  mood += ((tvIsOn() && tv.view().playing ? 1 : 0) - mood) * (1 - Math.exp(-dt * 0.9));
+  house.setMood(mood);
 
   // Tell the room where we are, at most 15 times a second and only on change.
   sendClock += dt;
   if (sendClock >= SEND_INTERVAL) {
     sendClock = 0;
-    const now = { x: me.x, z: me.z, r: me.yaw, a: me.anim, s: me.seat };
+    const now = { x: me.x, z: me.z, r: me.yaw, a: me.anim, s: me.seat, l: me.level };
     const changed =
       !lastSent ||
+      now.l !== lastSent.l ||
       Math.abs(now.x - lastSent.x) > 0.004 ||
       Math.abs(now.z - lastSent.z) > 0.004 ||
       Math.abs(now.r - lastSent.r) > 0.02 ||
       now.a !== lastSent.a ||
       now.s !== lastSent.s;
     if (changed && net.open) {
-      net.send({ t: 'move', p: [round(now.x), round(now.z)], r: round(now.r), a: now.a, s: now.s });
+      net.send({ t: 'move', p: [round(now.x), round(now.z)], l: now.l, r: round(now.r), a: now.a, s: now.s });
       lastSent = now;
     }
   }
@@ -531,10 +643,15 @@ scene.onBeforeRenderObservable.add(() => {
     const mine = room.rtc.isSpeaking(room.id);
     me.setSpeaking(mine);
     ui.markSpeaking(room.id, mine);
+    // The TV is loud on the sofa and a murmur from the garage or upstairs.
+    const fromScreen = Math.hypot(me.x - MONITOR.x, me.z - MONITOR.z) + (me.level ? 9 : 0);
+    tv.setGain(tvTheater ? 1 : Math.min(1, Math.max(0.1, 1 - (fromScreen - 6.5) / 16)));
+    ui.tv.progress(tv.view());
+
     for (const [id, peer] of room.peers) {
-      // Voices fade a little with distance, but never drop out: it is a small room.
-      const d = Math.hypot(peer.avatar.x - me.x, peer.avatar.z - me.z);
-      room.rtc.setPeerVolume(id, Math.min(1, Math.max(0.35, 1 - (d - 2.5) / 11)));
+      // Voices carry across a room and thin out across the house, but never quite go.
+      const d = Math.hypot(peer.avatar.x - me.x, peer.avatar.z - me.z) + (peer.avatar.level !== me.level ? 6 : 0);
+      room.rtc.setPeerVolume(id, Math.min(1, Math.max(0.15, 1 - (d - 3.5) / 15)));
       const speaking = peer.mic && room.rtc.isSpeaking(id);
       peer.avatar.setSpeaking(speaking);
       ui.markSpeaking(id, speaking);
@@ -559,4 +676,4 @@ function watchPerformance() {
 }
 
 // Handy when poking at the app from the console.
-window.cospace = { stage, monitor, get room() { return room; } };
+window.cospace = { stage, house, monitor, tv, get room() { return room; } };

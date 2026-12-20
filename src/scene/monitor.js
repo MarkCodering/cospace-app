@@ -1,6 +1,13 @@
-// The huge wall monitor. Idle, it is a room dashboard (clock, invite code, who is in).
+// The big screen in the living room. Idle, it is the house dashboard (clock,
+// invite code, who is in).
 // When someone shares their screen it shows that stream, and the light it throws
 // into the room follows the picture, ambilight style.
+//
+// As a TV it works differently, because a YouTube (or Vimeo, or Twitch) player
+// can only live in the page, never in a WebGL texture. So the screen becomes a
+// window: it is drawn fully transparent, and the real player sits behind the
+// canvas, bent into the screen's perspective with a CSS transform. Anything in
+// front of the screen (people, the sofa, a lamp) still covers it properly.
 
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
@@ -10,17 +17,35 @@ import { VideoTexture } from '@babylonjs/core/Materials/Textures/videoTexture';
 import '@babylonjs/core/Engines/Extensions/engine.videoTexture';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Matrix } from '@babylonjs/core/Maths/math.vector';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
+import { Effect } from '@babylonjs/core/Materials/effect';
 
 import { MONITOR } from './layout.js';
+import { drawMark } from './textures.js';
 
 const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
 const SANS = '"Avenir Next", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif';
-const IDLE_GLOW = new Color3(1, 0.72, 0.5);
+const IDLE_GLOW = new Color3(0.55, 0.68, 1);
+
+// Writes nothing but "see through me": zero colour, zero alpha, depth as usual.
+Effect.ShadersStore.cospaceWindowVertexShader = `
+precision highp float;
+attribute vec3 position;
+uniform mat4 worldViewProjection;
+void main(void) { gl_Position = worldViewProjection * vec4(position, 1.0); }`;
+Effect.ShadersStore.cospaceWindowFragmentShader = `
+precision highp float;
+void main(void) { gl_FragColor = vec4(0.0); }`;
 
 export class Monitor {
-  constructor(scene, office) {
+  /** @param house  what buildHouse returned */
+  constructor(scene, house) {
     this.scene = scene;
-    this.light = office.screenGlow;
+    this.light = house.screenGlow;
+    this.tv = false; // the TV has something on (and nobody is presenting over it)
+    this.tvPlaying = false;
+    this.clock = 0;
     this.info = { roomName: 'CoSpace', code: '', people: [] };
     this.video = null;
     this.videoTexture = null;
@@ -29,20 +54,20 @@ export class Monitor {
     this.sampleClock = 0;
     this.glow = IDLE_GLOW.clone();
     this.glowTarget = IDLE_GLOW.clone();
-    this.intensity = 7;
-    this.intensityTarget = 7;
+    this.intensity = 8;
+    this.intensityTarget = 8;
 
-    const { w, h, y, z } = MONITOR;
-    const bezel = CreateBox('monitor-bezel', { width: w + 0.16, height: h + 0.16, depth: 0.09 }, scene);
-    bezel.position.set(0, y, z + 0.05);
-    bezel.material = office.materials.charcoal;
+    const { w, h, x, y, z } = MONITOR;
+    const bezel = CreateBox('monitor-bezel', { width: w + 0.1, height: h + 0.1, depth: 0.08 }, scene);
+    bezel.position.set(x, y, z + 0.05);
+    bezel.material = house.materials.black;
     bezel.receiveShadows = true;
     bezel.isPickable = false;
-    office.shadow.addShadowCaster(bezel);
+    house.adopt(bezel, 'living');
 
     // Black backing so letterboxed video sits on a dark panel.
     const back = CreatePlane('monitor-back', { width: w, height: h }, scene);
-    back.position.set(0, y, z);
+    back.position.set(x, y, z);
     const backMat = new StandardMaterial('monitor-back', scene);
     backMat.disableLighting = true;
     backMat.diffuseColor = Color3.Black();
@@ -52,7 +77,7 @@ export class Monitor {
     back.isPickable = false;
 
     this.screen = CreatePlane('monitor-screen', { width: w, height: h }, scene);
-    this.screen.position.set(0, y, z - 0.004);
+    this.screen.position.set(x, y, z - 0.004);
     this.screen.isPickable = false;
     this.material = new StandardMaterial('monitor-screen', scene);
     this.material.disableLighting = true;
@@ -60,10 +85,12 @@ export class Monitor {
     this.material.specularColor = Color3.Black();
     this.screen.material = this.material;
 
+    this.window = new ShaderMaterial('monitor-window', scene, 'cospaceWindow', { attributes: ['position'], uniforms: ['worldViewProjection'] });
+
     this.idle = new DynamicTexture('monitor-idle', { width: 1600, height: 900 }, scene, true, Texture.TRILINEAR_SAMPLINGMODE);
     this.idle.anisotropicFilteringLevel = 8;
     this.material.emissiveTexture = this.idle;
-    this.idle.level = 1.5;
+    this.idle.level = 1.25;
 
     // 8x8 scratch canvas for reading the average colour of the picture.
     this.probe = document.createElement('canvas');
@@ -92,10 +119,11 @@ export class Monitor {
     }
     this.screen.scaling.set(1, 1, 1);
     this.presenterName = presenterName;
+    this.#pickMaterial();
 
     if (!stream) {
       this.glowTarget = IDLE_GLOW.clone();
-      this.intensityTarget = 7;
+      this.intensityTarget = 8;
       this.#drawIdle();
       return;
     }
@@ -122,6 +150,52 @@ export class Monitor {
     else video.addEventListener('loadeddata', attach, { once: true });
     video.addEventListener('resize', () => this.#fit());
     this.intensityTarget = 10;
+    this.#pickMaterial();
+  }
+
+  /** Turn the screen into the window the TV shows through (or back into a screen). */
+  setTv(on, playing = false) {
+    this.tvPlaying = on && playing;
+    if (this.tv === on) return;
+    this.tv = on;
+    this.#pickMaterial();
+    if (!on && !this.video) {
+      this.glowTarget = IDLE_GLOW.clone();
+      this.intensityTarget = 8;
+      this.#drawIdle();
+    }
+  }
+
+  /** True while the screen is a window onto the player behind the canvas. */
+  get isWindow() {
+    return this.tv && !this.video;
+  }
+
+  #pickMaterial() {
+    this.screen.material = this.isWindow ? this.window : this.material;
+  }
+
+  /**
+   * The CSS transform that lays a `width` x `height` pixel element exactly over
+   * the screen as the camera sees it right now. CSS does the perspective divide
+   * itself, so this is simply the scene's own projection with pixels at both ends.
+   */
+  layerTransform(width, height) {
+    const canvas = this.scene.getEngine().getRenderingCanvas();
+    const vw = canvas.clientWidth;
+    const vh = canvas.clientHeight;
+    const { w, h } = MONITOR;
+    // Element pixels (origin top left, y down) -> the screen plane's own metres.
+    const toPlane = Matrix.FromValues(w / width, 0, 0, 0, 0, -h / height, 0, 0, 0, 0, 1, 0, -w / 2, h / 2, 0, 1);
+    // Clip space -> CSS pixels of the canvas.
+    const toPage = Matrix.FromValues(vw / 2, 0, 0, 0, 0, -vh / 2, 0, 0, 0, 0, 1, 0, vw / 2, vh / 2, 0, 1);
+    const m = toPlane.multiply(this.screen.getWorldMatrix()).multiply(this.scene.getTransformMatrix()).multiply(toPage).m.slice();
+    // The element is flat, so depth is of no use to the browser. Dropping it also
+    // keeps the matrix well away from anything a compositor might clip.
+    m[2] = m[6] = m[14] = 0;
+    m[8] = m[9] = m[11] = 0;
+    m[10] = 1;
+    return `matrix3d(${Array.from(m, (v) => +v.toFixed(7)).join(',')})`;
   }
 
   /** Letterbox: shrink the picture plane to the video's aspect inside the 16:9 panel. */
@@ -135,8 +209,20 @@ export class Monitor {
   }
 
   update(dt) {
-    // Tick the clock on the dashboard once a minute.
-    if (!this.video) {
+    this.clock += dt;
+    if (this.isWindow) {
+      // The picture cannot be read back from another site's player, so the glow
+      // drifts through cool screen colours on its own, and flickers a little.
+      const t = this.clock;
+      if (this.tvPlaying) {
+        this.glowTarget.set(0.62 + 0.28 * Math.sin(t * 0.31), 0.66 + 0.2 * Math.sin(t * 0.23 + 2), 0.86 + 0.14 * Math.sin(t * 0.17 + 4));
+        this.intensityTarget = 15 + 3.5 * Math.sin(t * 1.7) + 2 * Math.sin(t * 4.3 + 1);
+      } else {
+        this.glowTarget.set(0.7, 0.74, 0.9);
+        this.intensityTarget = 9;
+      }
+    } else if (!this.video) {
+      // Tick the clock on the dashboard once a minute.
       const minute = new Date().getMinutes();
       if (minute !== this.minute) this.#drawIdle();
     } else {
@@ -180,85 +266,133 @@ export class Monitor {
     const now = new Date();
     this.minute = now.getMinutes();
 
-    const bg = ctx.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0, '#3a2016');
-    bg.addColorStop(0.5, '#6a3118');
-    bg.addColorStop(1, '#2b2a3c');
-    ctx.fillStyle = bg;
+    // Low orbit: black sky, a few stars, and the lit edge of the Earth below.
+    ctx.fillStyle = '#04060c';
     ctx.fillRect(0, 0, w, h);
-    const sun = ctx.createRadialGradient(w * 0.82, h * 0.2, 0, w * 0.82, h * 0.2, h * 0.9);
-    sun.addColorStop(0, 'rgba(255,190,110,0.85)');
-    sun.addColorStop(0.5, 'rgba(240,120,60,0.28)');
-    sun.addColorStop(1, 'rgba(230,110,60,0)');
+    for (let i = 0; i < 160; i++) {
+      const k = Math.sin(i * 91.7) * 43758.5453;
+      const sx = (k - Math.floor(k)) * w;
+      const k2 = Math.sin(i * 12.9) * 24634.6345;
+      const sy = (k2 - Math.floor(k2)) * h * 0.6;
+      ctx.fillStyle = `rgba(230,238,255,${0.2 + (i % 5) * 0.12})`;
+      ctx.fillRect(sx, sy, i % 9 ? 1.6 : 2.6, i % 9 ? 1.6 : 2.6);
+    }
+    const cx = w * 0.56;
+    const cy = h * 2.62;
+    const r = h * 1.92;
+    const air = ctx.createRadialGradient(cx, cy, r - 6, cx, cy, r + 150);
+    air.addColorStop(0, 'rgba(120,190,255,0.9)');
+    air.addColorStop(0.12, 'rgba(70,140,255,0.4)');
+    air.addColorStop(1, 'rgba(40,90,220,0)');
+    ctx.fillStyle = air;
+    ctx.fillRect(0, 0, w, h);
+    const earth = ctx.createRadialGradient(cx + 220, cy - r + 40, 0, cx, cy, r);
+    earth.addColorStop(0, '#2f6fb3');
+    earth.addColorStop(0.12, '#173e73');
+    earth.addColorStop(0.3, '#0a1c38');
+    earth.addColorStop(1, '#030812');
+    ctx.fillStyle = earth;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    for (let i = 0; i < 26; i++) {
+      const k = Math.sin(i * 37.3) * 9731.13;
+      const a = -Math.PI / 2 + ((k - Math.floor(k)) - 0.5) * 0.7;
+      const d = r - 20 - (i % 6) * 26;
+      ctx.fillStyle = `rgba(235,245,255,${0.05 + (i % 4) * 0.03})`;
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 90 + (i % 5) * 40, 10 + (i % 3) * 6, a + Math.PI / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(200,230,255,0.9)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    // The sun coming up over the limb.
+    const sun = ctx.createRadialGradient(w * 0.86, h * 0.79, 0, w * 0.86, h * 0.79, 300);
+    sun.addColorStop(0, 'rgba(255,255,255,0.95)');
+    sun.addColorStop(0.08, 'rgba(210,230,255,0.55)');
+    sun.addColorStop(1, 'rgba(120,170,255,0)');
     ctx.fillStyle = sun;
     ctx.fillRect(0, 0, w, h);
 
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(255,225,190,0.7)';
-    ctx.font = `600 30px ${SANS}`;
-    ctx.fillText('C O S P A C E', 96, 130);
+    drawMark(ctx, 92, 70, 96, '#e9f1ff', '#6aa8ff');
+    ctx.fillStyle = '#f2f6ff';
+    ctx.font = `600 62px ${SANS}`;
+    ctx.fillText('Mindify AI', 214, 142);
+    const brand = ctx.measureText('Mindify AI').width;
+    ctx.fillStyle = 'rgba(210,225,255,0.45)';
+    ctx.fillRect(214 + brand + 26, 92, 2, 60);
+    ctx.fillStyle = 'rgba(225,235,255,0.92)';
+    ctx.font = `300 62px ${SANS}`;
+    ctx.fillText('Astra', 214 + brand + 54, 142);
 
-    ctx.fillStyle = '#fff1dc';
-    ctx.font = `500 230px ${SERIF}`;
+    ctx.fillStyle = '#f2f6ff';
+    ctx.font = `300 190px ${SANS}`;
     const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-    ctx.fillText(time, 84, 420);
+    ctx.fillText(time, 86, 400);
+    ctx.fillStyle = 'rgba(215,228,255,0.8)';
+    ctx.font = `400 40px ${SANS}`;
+    ctx.fillText(now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), 96, 462);
 
-    ctx.fillStyle = 'rgba(255,225,190,0.82)';
-    ctx.font = `400 46px ${SERIF}`;
-    ctx.fillText(now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), 96, 500);
-
-    ctx.fillStyle = '#ffc98a';
-    ctx.font = `italic 500 64px ${SERIF}`;
-    ctx.fillText(this.info.roomName, 96, 640, 880);
+    ctx.fillStyle = '#ffd9a8';
+    ctx.font = `italic 500 54px ${SERIF}`;
+    ctx.fillText(this.info.roomName, 96, 566, 860);
 
     // Who is here.
     const people = this.info.people.slice(0, 8);
     let x = 96;
-    const y = 724;
-    ctx.font = `600 32px ${SANS}`;
+    const y = 610;
+    ctx.font = `600 30px ${SANS}`;
     for (const p of people) {
       const tw = Math.min(260, ctx.measureText(p.name).width);
-      const pw = tw + 78;
-      if (x + pw > w - 96) break;
-      ctx.fillStyle = 'rgba(255,240,220,0.12)';
+      const pw = tw + 76;
+      if (x + pw > w - 580) break;
+      ctx.fillStyle = 'rgba(200,220,255,0.14)';
       ctx.beginPath();
-      ctx.roundRect(x, y, pw, 62, 31);
+      ctx.roundRect(x, y, pw, 58, 29);
       ctx.fill();
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.arc(x + 32, y + 31, 13, 0, Math.PI * 2);
+      ctx.arc(x + 30, y + 29, 12, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#fff1dc';
-      ctx.fillText(p.name, x + 58, y + 42, 260);
-      x += pw + 16;
+      ctx.fillStyle = '#f2f6ff';
+      ctx.fillText(p.name, x + 54, y + 40, 260);
+      x += pw + 14;
     }
 
     // Invite card on the right.
     if (this.info.code) {
-      ctx.fillStyle = 'rgba(20,12,8,0.5)';
+      const bx = w - 96 - 420;
+      ctx.fillStyle = 'rgba(6,10,20,0.62)';
       ctx.beginPath();
-      ctx.roundRect(w - 96 - 440, 470, 440, 250, 28);
+      ctx.roundRect(bx, 250, 420, 236, 26);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,210,160,0.3)';
+      ctx.strokeStyle = 'rgba(170,205,255,0.35)';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(255,225,190,0.7)';
-      ctx.font = `600 26px ${SANS}`;
-      ctx.fillText('INVITATION CODE', w - 96 - 220, 530);
-      ctx.fillStyle = '#fff1dc';
-      ctx.font = `600 92px "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace`;
-      ctx.fillText(this.info.code, w - 96 - 220, 640, 400);
-      ctx.fillStyle = 'rgba(255,225,190,0.6)';
-      ctx.font = `400 24px ${SANS}`;
-      ctx.fillText('Share it with friends to bring them in', w - 96 - 220, 690);
+      ctx.fillStyle = 'rgba(215,228,255,0.75)';
+      ctx.font = `600 25px ${SANS}`;
+      ctx.fillText('Invitation code', bx + 210, 306);
+      ctx.fillStyle = '#f2f6ff';
+      ctx.font = `600 88px "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace`;
+      ctx.fillText(this.info.code, bx + 210, 410, 380);
+      ctx.fillStyle = 'rgba(215,228,255,0.65)';
+      ctx.font = `400 23px ${SANS}`;
+      ctx.fillText('Share it to bring friends in', bx + 210, 456);
       ctx.textAlign = 'left';
     }
 
-    ctx.fillStyle = 'rgba(255,225,190,0.5)';
+    ctx.fillStyle = 'rgba(225,235,255,0.8)';
     ctx.font = `400 28px ${SANS}`;
-    ctx.fillText('Nobody is presenting. Use “Share screen” to put something up here.', 96, 836);
+    ctx.fillText('Nothing is on. Press V to pick something to watch together.', 96, 846);
 
     this.idle.update(true);
   }

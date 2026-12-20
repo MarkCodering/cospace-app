@@ -1,37 +1,69 @@
 # CoSpace
 
-A small, warm office in the browser for you and your friends. Walk around, talk, and put your screen up on the huge wall monitor. Rooms are private: you get in with an invitation code.
+A house in the browser for you and your friends. Walk around it together, talk, and watch something on the living-room TV. Rooms are private: you get in with an invitation code.
 
-![The lobby: the office seen from outside its open fourth wall](docs/lobby.jpg)
+![The lobby: the house seen from the driveway at dusk](docs/lobby.jpg)
 
-![Three people in the room with the monitor showing its dashboard](docs/cospace-room.jpg)
+![Three people in the living room, the TV showing its dashboard](docs/house-living.jpg)
 
-![Three people in the room, one presenting on the big monitor](docs/cospace-share.jpg)
+![Watching a video together, with the TV remote open](docs/house-tv.jpg)
 
-Built with [Babylon.js](https://www.babylonjs.com/) and a tiny Node WebSocket server. There are no image or model files: every texture is painted on a canvas at load time.
+![The roof terrace at dusk](docs/house-terrace.jpg)
+
+Built with [Babylon.js](https://www.babylonjs.com/) and a tiny Node WebSocket server. There are no image or model files: the house is built from code and every texture is painted on a canvas at load time.
+
+## The house
+
+Two floors on a hillside at dusk, with room for a crowd to spread out and 41 places to sit.
+
+- **Ground floor:** a pergola patio with a fire table, the gym, the living room with the TV, the kitchen and dining table, the entry hall, and the garage and maker zone.
+- **Upstairs:** the bedroom, the study, a landing with a sofa, and the roof terrace over the garage. The stairs are straight ahead of the front door.
 
 ## What you can do
 
 - **Get in with a code.** Open a new room to get a 6-character invitation code, or join with one a friend sent you. The invite button copies a link with the code filled in.
-- **See each other move.** Everyone is a little avatar in their own colour, synced in real time.
-- **Talk.** Voice chat with a speaking indicator on name plates. Voices get a little quieter with distance.
-- **Share your screen on the big monitor.** One presenter at a time. The monitor's glow follows the picture and lights the lounge. Theater mode shows the stream full-window when you need to read small text.
+- **See each other move.** Everyone is a little avatar in their own colour, synced in real time across both floors.
+- **Talk.** Voice chat with a speaking indicator on name plates. Voices get quieter with distance and much quieter between floors, so each room can hold its own conversation.
+- **Watch together on the TV.** Paste a link and it plays on the living-room TV for everyone, in step. See below.
+- **Share your screen on the TV.** One presenter at a time; a screen share takes over the TV and pauses whatever was playing.
 - **Chat and react.** Messages appear in the chat log and as speech bubbles. Six emoji reactions float up from your avatar.
-- **Sit down.** Sofa, armchairs, desks, the window table and the coffee bar all have seats.
+- **Sit down.** Sofas, armchairs, dining chairs, stools, the desk, the fire tables. Sitting in front of the TV turns your camera to face it.
 
-When nobody is presenting, the monitor shows the time, who is in the room and the invitation code.
+When nothing is on, the TV shows the time, who is in the house and the invitation code.
+
+### Watching together
+
+Press `V` (or the TV button) to open the remote, paste a link and choose "Put it on the TV". Anyone in the room can play, pause, scrub, skip or queue the next thing, and it stays in step for everyone, including people who join halfway through. While something plays, the living-room lights dim. Press `T` for theater mode to fill the window.
+
+Links the TV can play:
+
+- **YouTube** videos and Shorts
+- **Vimeo** videos
+- **Twitch** channels (live) and past broadcasts
+- **Direct video files** (`.mp4`, `.m4v`, `.webm`, `.mov`, `.ogv`)
+
+Good to know about the TV:
+
+- Everyone streams the video straight from the site it lives on, so it costs nobody any upload and works for a full room. The server only keeps the shared play position.
+- **Netflix, Disney+, Prime Video and the like cannot be embedded** on other sites, so their links are refused. To watch those together, one person plays it in a browser tab and uses "Share screen"; whether the picture comes through depends on that service's copy protection.
+- Some YouTube videos have embedding turned off by their owner. The TV says so, and the remote lets you skip to the next one.
+- Browsers block sound until you have clicked or pressed a key on the page. If the TV starts silent, the remote shows a "Turn the sound on" button.
+- The TV gets quieter as you walk away from it, and is barely audible upstairs.
 
 ### Controls
 
 | Action | Keyboard / mouse | Touch |
 | --- | --- | --- |
 | Walk | `W` `A` `S` `D` or arrows, or click the floor | Joystick, or tap the floor |
+| Run | Hold `Shift` | |
 | Look around | Drag, scroll to zoom | Drag, pinch to zoom |
 | Sit / stand | `E` | Tap the prompt |
+| TV remote | `V` | TV button |
+| Play / pause the TV | `Space` | Remote |
+| Theater mode | `T`, `Esc` to close | Theater button |
 | Chat | `Enter`, type, `Enter` | Tap the message box |
 | Microphone | `M` | Mic button |
 | Reactions | `1` to `6` | Emoji buttons |
-| Theater mode | `T`, `Esc` to close | Theater button |
 
 ## Run it
 
@@ -51,7 +83,7 @@ npm start
 
 Then open http://localhost:3000, enter a name and choose "Open a new room and get a code".
 
-For development, `npm run dev` runs the room server and Vite with hot reload together (open http://localhost:5173). `npm test` runs the server tests.
+For development, `npm run dev` runs the room server and Vite with hot reload together (open http://localhost:5173). `npm test` runs the server, link-parsing and floor-plan tests.
 
 ## Invite your friends
 
@@ -92,7 +124,7 @@ All optional. Set them as environment variables or in a `.env` file (see `.env.e
 | `PORT` | `3000` | Port to listen on. |
 | `INVITE_CODES` | none | Comma-separated codes for permanent rooms that survive restarts. |
 | `ALLOW_ROOM_CREATION` | `true` | Set to `false` so only `INVITE_CODES` work. |
-| `MAX_PEERS` | `12` | People per room. |
+| `MAX_PEERS` | `16` | People per room. Voice is peer to peer, so going much higher needs good connections all round. |
 | `TRUST_PROXY` | `false` | Set to `true` behind a reverse proxy so rate limiting sees real addresses. |
 | `ALLOWED_ORIGINS` | same origin | Extra origins allowed to open the room socket. |
 | `ICE_SERVERS` | Google STUN | WebRTC ICE servers as JSON. Add a TURN server if some friends cannot connect. |
@@ -109,7 +141,7 @@ Add `?quality=high` or `?quality=low` to the page URL to pin the visual quality.
 
 ## Good to know
 
-- **Media is peer to peer.** Voice and screen sharing go directly between browsers (a WebRTC mesh); the server only relays the handshake. This keeps the server tiny, but each presenter uploads one stream per viewer, so it suits a handful of people, not a crowd.
+- **Voice and screen sharing are peer to peer.** They go directly between browsers (a WebRTC mesh); the server only relays the handshake. This keeps the server tiny, but each presenter uploads one stream per viewer, so for a big group use the TV rather than a screen share when you can.
 - **No TURN server by default.** Most home networks connect fine with the built-in STUN servers. Someone on a strict corporate network or some mobile carriers may see the room and chat but get no audio or video until you add a TURN server through `ICE_SERVERS`.
 - **Screen sharing needs a desktop browser.** Phones can watch but cannot present.
 - **Nothing is stored.** No accounts, no database. The last 40 chat messages of a room are kept in memory for people who join late.
@@ -117,21 +149,28 @@ Add `?quality=high` or `?quality=low` to the page URL to pin the visual quality.
 ## Project layout
 
 ```
-server/index.js        HTTP static server + WebSocket room hub (codes, presence, chat, signalling)
+server/index.js        HTTP static server + WebSocket room hub (codes, presence, chat, TV state, signalling)
 api/ws.js, vercel.json The same room hub as a Vercel Function
+shared/room.js         Walkable bounds per floor and spawn points, used by server and client
+shared/media.js        Turns a pasted link into something the TV can play
 src/main.js            Wires the scene, network and media together; the frame loop
 src/net.js             WebSocket client
 src/rtc.js             WebRTC mesh: microphone, screen share, speaking detection
-src/ui.js, style.css   Lobby, HUD, chat, toasts
+src/tv.js              The TV's players (YouTube, Vimeo, Twitch, files) and keeping them in step
+src/ui.js, style.css   Lobby, HUD, chat, TV remote, toasts
 src/controls.js        Keyboard, tap-to-walk, touch joystick
-src/scene/layout.js    Floor plan, seats, collision
-src/scene/office.js    The room: walls, windows, furniture, lights, light shafts, dust
-src/scene/textures.js  Procedural textures (wood, brick, rug, sunset skyline, ...)
+src/scene/layout.js    Floor plan of both levels: rooms, stairs, seats, collision, camera limits
+src/scene/builder.js   Mesh and material helpers; merges static geometry per material and lighting zone
+src/scene/house.js     The shell, stairs, grounds, sky, signs and lights
+src/scene/rooms.js     Furniture, room by room
+src/scene/textures.js  Procedural textures (concrete, stone, wood, the dusk sky, lettering, ...)
 src/scene/stage.js     Engine, camera, post-processing, adaptive quality
 src/scene/avatar.js    Avatars, name plates, speech bubbles, reactions
-src/scene/monitor.js   The big monitor: dashboard, video, ambient glow
-test/server.test.js    Server tests
+src/scene/monitor.js   The TV: dashboard, screen share, and the window the video shows through
+test/                  Server, link-parsing and floor-plan tests
 ```
+
+The TV picture is the real YouTube/Vimeo/Twitch player, not a texture: the screen in the 3D scene is a transparent window in the canvas, and the player sits behind it, bent into the same perspective with a CSS transform. That is why people and furniture in front of the TV still cover it.
 
 ## License
 
