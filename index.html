@@ -4,12 +4,18 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1a0f0a" />
-    <meta name="description" content="A warm, invite-only office in your browser. Walk around, talk, and share your screen on the big monitor." />
+    <meta name="description" content="An invite-only house on the hill, in your browser. Walk the rooms with friends, talk, and watch films together on the big screen." />
     <title>CoSpace</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a0f0a'/%3E%3Ccircle cx='16' cy='17' r='8' fill='%23f0a25c'/%3E%3Crect x='4' y='17' width='24' height='11' fill='%231a0f0a'/%3E%3Crect x='6' y='19' width='20' height='2' rx='1' fill='%23f0a25c'/%3E%3C/svg%3E" />
   </head>
   <body>
-    <canvas id="stage" aria-label="The CoSpace office" tabindex="0"></canvas>
+    <!-- The TV's real player. It sits behind the canvas and shows through the screen in the 3D room. -->
+    <div id="tv-layer" class="tv-layer" hidden>
+      <div class="tv-host"></div>
+      <p class="tv-note" hidden></p>
+    </div>
+
+    <canvas id="stage" aria-label="The house" tabindex="0"></canvas>
 
     <!-- Letterbox bars: on while you are at the door, they slide away as you walk in. -->
     <div class="bars" aria-hidden="true"><i></i><i></i></div>
@@ -18,7 +24,7 @@
       <section class="card" aria-labelledby="title">
         <p class="eyebrow">Invite only</p>
         <h1 id="title">CoSpace</h1>
-        <p class="lede">A small, warm office for you and your friends. It is always golden hour in here.</p>
+        <p class="lede">A house on the hill at dusk, with room for everyone. Wander from the gym to the roof terrace, pull up a seat, and put a film on the big screen.</p>
 
         <form id="join-form" novalidate>
           <div class="field">
@@ -43,7 +49,7 @@
 
         <div class="divider"><span>no code yet?</span></div>
         <button id="create" class="ghost" type="button">Open a new room and get a code</button>
-        <p class="fine">Rooms hold a handful of people. Voice and screen sharing go directly between your browsers.</p>
+        <p class="fine">Rooms hold a dozen people. Voice and screen sharing go directly between your browsers.</p>
       </section>
     </main>
 
@@ -62,7 +68,7 @@
       <ul id="people" class="chip people" aria-label="People in the room"></ul>
 
       <p id="help" class="help">
-        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or click the floor to walk · drag to look · <kbd>E</kbd> sit · <kbd>Enter</kbd> chat
+        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or click the floor to walk, <kbd>Shift</kbd> to hurry. Drag to look. <kbd>E</kbd> sit, <kbd>V</kbd> TV, <kbd>Enter</kbd> chat.
       </p>
 
       <section id="chat" class="chat" aria-label="Chat">
@@ -84,7 +90,12 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2" /><path d="M8.5 20h7M12 16.5V20M12 13V8m0 0-2.5 2.5M12 8l2.5 2.5" /></svg>
           <span>Share screen</span>
         </button>
-        <button id="btn-theater" type="button" title="Watch the monitor full screen (T)" hidden>
+        <button id="btn-tv" type="button" aria-expanded="false" aria-controls="tv-panel" title="Pick something to watch together (V)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M8 21h8M9 3l3 3 3-3" /></svg>
+          <span>TV</span>
+          <i class="live" hidden></i>
+        </button>
+        <button id="btn-theater" type="button" title="Fill the window with the big screen (T)" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15" /></svg>
           <span>Theater</span>
         </button>
@@ -97,11 +108,83 @@
 
       <div id="joystick" class="joystick" aria-hidden="true"><i></i></div>
 
+      <aside id="tv-panel" class="tv-panel" data-state="off" aria-labelledby="tv-heading" hidden>
+        <div class="marquee" aria-hidden="true"></div>
+        <header>
+          <h2 id="tv-heading">Nothing on yet</h2>
+          <button id="tv-close" type="button" class="icon" aria-label="Close the TV remote">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
+
+        <section id="tv-now" class="tv-now" hidden>
+          <div class="tv-card">
+            <div id="tv-thumb" class="tv-thumb"></div>
+            <div class="tv-what">
+              <p id="tv-title" class="tv-title"></p>
+              <p id="tv-meta" class="tv-meta"></p>
+            </div>
+          </div>
+          <p id="tv-problem" class="error" role="alert" hidden></p>
+          <button id="tv-sound" type="button" class="primary" hidden>Turn the sound on</button>
+          <div class="tv-scrub">
+            <span id="tv-elapsed">0:00</span>
+            <input id="tv-seek" type="range" min="0" max="100" step="1" value="0" aria-label="Where in the video" />
+            <span id="tv-length">0:00</span>
+          </div>
+          <div class="tv-transport">
+            <button id="tv-back" type="button" title="Back 10 seconds" aria-label="Back 10 seconds">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5" /><text x="12" y="15.2">10</text></svg>
+            </button>
+            <button id="tv-play" type="button" class="play" aria-label="Play">
+              <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg>
+              <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+            </button>
+            <button id="tv-fwd" type="button" title="Forward 10 seconds" aria-label="Forward 10 seconds">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5" /><text x="12" y="15.2">10</text></svg>
+            </button>
+            <button id="tv-next" type="button" title="Skip to the next one" aria-label="Skip to the next one">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.5v13l9-6.5zM18 5v14" /></svg>
+            </button>
+          </div>
+        </section>
+
+        <form id="tv-form" class="tv-form" novalidate>
+          <label for="tv-url">Paste a link to watch together</label>
+          <input id="tv-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="600" placeholder="YouTube, Vimeo, Twitch, or a video file" />
+          <p id="tv-error" class="error" role="alert" hidden></p>
+          <div class="tv-actions">
+            <button id="tv-put" type="submit" class="primary">Put it on</button>
+            <button id="tv-add" type="button" class="ghost" hidden>Add to up next</button>
+          </div>
+        </form>
+
+        <section id="tv-next-up" class="tv-queue" hidden>
+          <h3>Up next</h3>
+          <ol id="tv-queue"></ol>
+        </section>
+
+        <footer>
+          <label class="tv-volume" for="tv-volume">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" /></svg>
+            <span>Your volume</span>
+            <input id="tv-volume" type="range" min="0" max="100" step="1" value="80" />
+          </label>
+          <button id="tv-off" type="button" class="quiet" hidden>Turn the TV off</button>
+          <p class="fine">Netflix or another app? Use Share screen and tick the box that shares the tab's sound.</p>
+        </footer>
+      </aside>
+
       <div id="theater" class="theater" hidden>
         <video id="theater-video" playsinline muted></video>
         <p id="theater-caption"></p>
         <button id="theater-close" type="button">Back to the room</button>
       </div>
+    </div>
+
+    <div id="tv-bar" class="tv-bar" hidden>
+      <p id="tv-bar-title"></p>
+      <button id="tv-bar-close" type="button">Back to the room</button>
     </div>
 
     <div id="toasts" aria-live="polite"></div>

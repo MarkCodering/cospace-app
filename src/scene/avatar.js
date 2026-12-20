@@ -12,8 +12,11 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 
-import { SEATS } from './layout.js';
-import { MAX_LIGHTS } from './office.js';
+import { SEATS, LEVEL_H, floorHeight } from './layout.js';
+import { blobShadow } from './textures.js';
+
+// Enough for every lamp on one floor of the house, plus the sky and the afterglow.
+const LIGHTS = 10;
 
 const UI_FONT = '"Avenir Next", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif';
 const CREAM = Color3.FromHexString('#f3e6d0').toLinearSpace();
@@ -85,10 +88,28 @@ export const lerpAngle = (a, b, t) => {
   return a + d * t;
 };
 
+/** One soft contact-shadow material for everybody. */
+const blobs = new WeakMap();
+function blobMaterial(scene) {
+  if (!blobs.has(scene)) {
+    const mat = new StandardMaterial('blob', scene);
+    mat.disableLighting = true;
+    mat.diffuseColor = Color3.Black();
+    mat.specularColor = Color3.Black();
+    mat.emissiveColor = Color3.Black();
+    mat.opacityTexture = blobShadow(scene);
+    mat.disableDepthWrite = true;
+    blobs.set(scene, mat);
+  }
+  return blobs.get(scene);
+}
+
 export class Avatar {
-  constructor(scene, shadow, { id, name, color, isLocal = false, x = 0, z = 0, yaw = 0 }) {
+  /** @param house  what buildHouse returned: the shadow caster list and the lamps */
+  constructor(scene, house, { id, name, color, isLocal = false, x = 0, z = 0, yaw = 0, level = 0 }) {
     this.scene = scene;
-    this.shadow = shadow;
+    this.house = house;
+    this.shadow = house.shadow;
     this.id = id;
     this.name = name;
     this.color = color;
@@ -97,6 +118,8 @@ export class Avatar {
     this.x = x;
     this.z = z;
     this.yaw = yaw;
+    this.level = level; // 0 downstairs, 1 upstairs
+    this.lit = -1;
     this.anim = 0; // 0 idle, 1 walking, 2 sitting
     this.seat = -1;
     this.target = { x, z, yaw };
@@ -113,7 +136,7 @@ export class Avatar {
 
     this.#build();
     this.#drawLabel();
-    this.root.position.set(x, 0, z);
+    this.root.position.set(x, floorHeight(x, z, level), z);
     this.root.rotation.y = yaw;
   }
 
@@ -130,7 +153,7 @@ export class Avatar {
     bodyMat.roughness = 0.55;
     bodyMat.metallic = 0;
     bodyMat.environmentIntensity = 0.6;
-    bodyMat.maxSimultaneousLights = MAX_LIGHTS;
+    bodyMat.maxSimultaneousLights = LIGHTS;
     const headMat = bodyMat.clone(`head-${this.id}`);
     headMat.albedoColor = Color3.Lerp(base, CREAM, 0.78);
     headMat.roughness = 0.7;
@@ -161,6 +184,14 @@ export class Avatar {
     });
     this.parts = [this.body, this.head, ...this.eyes, ...this.hands, ...this.feet];
     for (const mesh of [this.body, this.head, ...this.hands, ...this.feet]) this.shadow.addShadowCaster(mesh);
+
+    // Indoors nothing casts a real shadow, so everyone carries a soft one.
+    this.blob = CreatePlane(`blob-${this.id}`, { size: 0.95 }, scene);
+    this.blob.rotation.x = Math.PI / 2;
+    this.blob.position.y = 0.022;
+    this.blob.parent = this.root;
+    this.blob.material = blobMaterial(scene);
+    this.blob.isPickable = false;
 
     this.label = billboard(scene, `label-${this.id}`, 1.4, 0.35, 512, 128);
     this.label.plane.parent = this.root;
@@ -276,10 +307,11 @@ export class Avatar {
   }
 
   /** Where a remote avatar should be heading. */
-  setTarget(x, z, yaw, anim, seat) {
+  setTarget(x, z, yaw, anim, seat, level = 0) {
     this.target = { x, z, yaw };
     this.anim = anim;
     this.seat = seat;
+    this.level = level;
   }
 
   /** Jump straight to a pose, no easing (used when first placing someone). */
@@ -305,12 +337,18 @@ export class Avatar {
     this.sitBlend += ((sitting ? 1 : 0) - this.sitBlend) * (1 - Math.exp(-dt * 8));
     if (walking) this.phase += dt * 11;
 
-    const seatY = sitting ? SEATS[this.seat].y : 0;
+    // Stand on whatever is underfoot: a floor, a stair, or the seat of a chair.
+    const height = sitting ? SEATS[this.seat].l * LEVEL_H + SEATS[this.seat].y : floorHeight(this.x, this.z, this.level);
     const root = this.root;
     root.position.x = this.x;
     root.position.z = this.z;
-    root.position.y += (seatY - root.position.y) * (1 - Math.exp(-dt * 10));
+    root.position.y += (height - root.position.y) * (1 - Math.exp(-dt * 16));
     root.rotation.y = this.yaw;
+    this.blob.visibility = 1 - 0.5 * this.sitBlend;
+    if (this.lit !== this.level) {
+      this.lit = this.level;
+      this.house.lightPerson(this.parts, this.level);
+    }
 
     const wb = this.walkBlend;
     const sb = this.sitBlend;
@@ -364,6 +402,8 @@ export class Avatar {
   }
 
   dispose() {
+    this.house.lightPerson(this.parts, null);
+    this.blob.dispose();
     for (const mesh of [this.body, this.head, ...this.hands, ...this.feet]) this.shadow.removeShadowCaster(mesh);
     for (const e of this.emotes) {
       e.plane.dispose();

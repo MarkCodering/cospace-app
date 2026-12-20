@@ -2,6 +2,7 @@
 
 import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents';
 
+const RUN = 'shift';
 const KEYS = {
   w: [0, 1],
   arrowup: [0, 1],
@@ -20,11 +21,14 @@ export class Controls {
     this.stick = { x: 0, y: 0 };
     /** Where a floor tap asked us to walk to, or null. */
     this.destination = null;
+    /** The floor the player is on: taps land on that one. */
+    this.level = 0;
 
     window.addEventListener('keydown', (event) => {
       if (!this.enabled || event.target instanceof HTMLInputElement) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
+      if (key === RUN) this.held.add(key);
       if (key in KEYS) {
         this.held.add(key);
         event.preventDefault(); // keep the arrow keys from scrolling anything
@@ -38,7 +42,7 @@ export class Controls {
 
     scene.onPointerObservable.add((info) => {
       if (!this.enabled || info.type !== PointerEventTypes.POINTERTAP || info.event.button !== 0) return;
-      const pick = scene.pick(scene.pointerX, scene.pointerY, (mesh) => mesh.metadata?.floor === true);
+      const pick = scene.pick(scene.pointerX, scene.pointerY, (mesh) => mesh.metadata?.floor === true && mesh.metadata.level === this.level);
       if (pick?.hit) this.destination = { x: pick.pickedPoint.x, z: pick.pickedPoint.z };
     });
 
@@ -85,6 +89,7 @@ export class Controls {
     let x = this.stick.x;
     let y = this.stick.y;
     for (const key of this.held) {
+      if (!(key in KEYS)) continue;
       x += KEYS[key][0];
       y += KEYS[key][1];
     }
@@ -93,6 +98,6 @@ export class Controls {
       x /= len;
       y /= len;
     }
-    return { x, y, active: len > 0.08 };
+    return { x, y, active: len > 0.08, run: this.held.has(RUN) };
   }
 }

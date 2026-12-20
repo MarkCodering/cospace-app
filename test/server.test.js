@@ -14,8 +14,8 @@ before(async () => {
 after(() => app.close());
 
 /** A tiny client: queues incoming messages and lets a test await the next one of a type. */
-function connect() {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+function connect(at = port) {
+  const ws = new WebSocket(`ws://127.0.0.1:${at}/ws`);
   const queue = [];
   const waiters = [];
   ws.on('message', (raw) => {
@@ -86,7 +86,10 @@ test('creating a room yields a code that friends can join with', async () => {
   friend.send({ t: 'move', p: [99, 1], r: 1.5, a: 1, s: -1 });
   const move = await host.next('move');
   assert.equal(move.id, fj.id);
-  assert.equal(move.p[0], 6.6, 'positions are clamped to the room');
+  assert.deepEqual([move.p[0], move.l], [17, 0], 'positions are clamped to the grounds');
+  friend.send({ t: 'move', p: [99, -99], l: 1, r: 0, a: 0, s: -1 });
+  const up = await host.next('move');
+  assert.deepEqual([up.p, up.l], [[14.7, -5.95], 1], 'and to the upper floor when upstairs');
 
   friend.send({ t: 'chat', text: 'hi <b>there</b>' });
   const chat = await host.next('chat');
@@ -218,4 +221,149 @@ test('socket-only mode answers on /api/ws behind a proxy and serves no files', a
 
   assert.equal(await attempt({ origin: 'https://evil.example', 'x-forwarded-host': 'cospace.example' }), null);
   await hub.close();
+});
+
+// ------------------------------------------------------------------ TV ---
+
+// Its own server, so the wrong-code lockout exercised above cannot get in the way.
+let tvApp;
+let tvPort;
+before(async () => {
+  tvApp = createCoSpaceServer({});
+  tvPort = await tvApp.listen(0, '127.0.0.1');
+});
+after(() => tvApp.close());
+
+/** Open a fresh room with two people in it. */
+async function pair() {
+  const a = await connect(tvPort);
+  a.send({ t: 'create', name: 'Ada' });
+  const ja = await a.next('joined');
+  const b = await connect(tvPort);
+  b.send({ t: 'join', code: ja.code, name: 'Ben' });
+  const jb = await b.next('joined');
+  await a.next('peer-join');
+  return { a, b, ja, jb, done: () => (a.close(), b.close()) };
+}
+
+test('putting a link on the TV starts it for everyone, including late joiners', async () => {
+  const { a, b, ja, jb, done } = await pair();
+  assert.equal(jb.tv.item, null);
+
+  a.send({ t: 'tv', op: 'load', url: 'https://youtu.be/aqz-KE-bpKQ?t=1m5s', title: ' Big Buck Bunny ' });
+  for (const viewer of [a, b]) {
+    const m = await viewer.next('tv');
+    assert.equal(m.op, 'load');
+    assert.equal(m.by, ja.id);
+    assert.equal(m.tv.playing, true);
+    assert.equal(m.tv.pos, 65);
+    assert.ok(Math.abs(m.now - Date.now()) < 2000);
+    assert.deepEqual(
+      { kind: m.tv.item.kind, id: m.tv.item.id, url: m.tv.item.url, title: m.tv.item.title, by: m.tv.item.by },
+      { kind: 'youtube', id: 'aqz-KE-bpKQ', url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', title: 'Big Buck Bunny', by: 'Ada' },
+    );
+  }
+
+  const c = await connect(tvPort);
+  c.send({ t: 'join', code: ja.code, name: 'Cy' });
+  const jc = await c.next('joined');
+  assert.equal(jc.tv.item.id, 'aqz-KE-bpKQ');
+  assert.equal(jc.tv.playing, true);
+  c.close();
+  done();
+});
+
+test('anyone can pause, seek and resume; the position follows the remote', async () => {
+  const { a, b, done } = await pair();
+  a.send({ t: 'tv', op: 'load', url: 'https://example.com/films/night.mp4' });
+  assert.equal((await b.next('tv')).tv.item.kind, 'file');
+  await a.next('tv');
+
+  b.send({ t: 'tv', op: 'pause', pos: 42.5 });
+  let m = await a.next('tv');
+  assert.deepEqual([m.op, m.tv.playing, m.tv.pos], ['pause', false, 42.5]);
+  await b.next('tv');
+
+  a.send({ t: 'tv', op: 'seek', pos: 600 });
+  m = await b.next('tv');
+  assert.deepEqual([m.op, m.tv.playing, m.tv.pos], ['seek', false, 600]);
+  await a.next('tv');
+
+  a.send({ t: 'tv', op: 'seek', pos: 'soon' }); // nonsense is dropped
+  assert.ok(await b.silent('tv'));
+
+  b.send({ t: 'tv', op: 'play' });
+  m = await a.next('tv');
+  assert.deepEqual([m.op, m.tv.playing, m.tv.pos], ['play', true, 600]);
+  done();
+});
+
+test('up next: links queue behind the current one and take over when it ends', async () => {
+  const { a, b, done } = await pair();
+  a.send({ t: 'tv', op: 'queue', url: 'https://vimeo.com/76979871' }); // nothing on yet: plays straight away
+  let m = await b.next('tv');
+  assert.equal(m.tv.item.kind, 'vimeo');
+  assert.equal(m.tv.playing, true);
+  const first = m.tv.item.key;
+
+  b.send({ t: 'tv', op: 'queue', url: 'https://www.twitch.tv/somechannel' });
+  m = await b.next('tv', 1000);
+  m = m.op === 'queue' && m.tv.queue.length ? m : await b.next('tv');
+  assert.equal(m.tv.item.key, first);
+  assert.equal(m.tv.queue.length, 1);
+  assert.equal(m.tv.queue[0].live, true);
+
+  // Both viewers report the end; the queue advances exactly once.
+  a.send({ t: 'tv', op: 'ended', key: first });
+  b.send({ t: 'tv', op: 'ended', key: first });
+  do m = await a.next('tv');
+  while (m.op !== 'ended');
+  assert.equal(m.tv.item.kind, 'twitch');
+  assert.equal(m.tv.queue.length, 0);
+  assert.ok(await a.silent('tv'));
+
+  a.send({ t: 'tv', op: 'title', key: m.tv.item.key, title: 'Late night stream' });
+  do m = await b.next('tv');
+  while (m.op !== 'title');
+  assert.equal(m.tv.item.title, 'Late night stream');
+
+  a.send({ t: 'tv', op: 'stop' });
+  do m = await b.next('tv');
+  while (m.op !== 'stop');
+  assert.equal(m.tv.item, null);
+  done();
+});
+
+test('the TV only takes links it knows how to play', async () => {
+  const { a, b, done } = await pair();
+  for (const url of ['https://evil.example/watch?v=aqz-KE-bpKQ', 'javascript:alert(1)', 'https://example.com/page.html', '', 42]) {
+    a.send({ t: 'tv', op: 'load', url });
+    assert.equal((await a.next('tv-denied')).reason, 'bad-link');
+  }
+  assert.ok(await b.silent('tv'));
+  done();
+});
+
+test('a presentation puts the film on hold, and the TV waits for the presenter', async () => {
+  const { a, b, done } = await pair();
+  a.send({ t: 'tv', op: 'load', url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' });
+  await b.next('tv');
+
+  b.send({ t: 'screen', on: true, streamId: 's1' });
+  const held = await a.next('tv', 1000).then((m) => (m.op === 'pause' ? m : a.next('tv')));
+  assert.equal(held.tv.playing, false);
+  assert.equal(held.by, null);
+
+  a.send({ t: 'tv', op: 'play' });
+  assert.deepEqual(await a.next('tv-denied'), { t: 'tv-denied', reason: 'presenting', by: 'Ben' });
+
+  b.send({ t: 'screen', on: false });
+  await a.next('screen');
+  await a.next('screen');
+  a.send({ t: 'tv', op: 'play' });
+  let m;
+  do m = await b.next('tv');
+  while (m.op !== 'play');
+  assert.equal(m.tv.playing, true);
+  done();
 });
