@@ -254,110 +254,11 @@ export function grass(scene) {
  * The whole sky, as one panorama: violet overhead, rose and apricot at the
  * horizon, two ranges of hills and the lights of a town in the valley.
  */
-export function skyDome(scene) {
-  return canvasTexture(
-    scene,
-    'tex-sky',
-    2048,
-    1024,
-    (ctx, w, h) => {
-      const rand = rng(301);
-      const horizon = h / 2;
-      // The dome reads the picture bottom-up, so paint it upside down.
-      ctx.translate(0, h);
-      ctx.scale(1, -1);
-      const g = ctx.createLinearGradient(0, 0, 0, horizon);
-      g.addColorStop(0, '#15152e');
-      g.addColorStop(0.35, '#2c2454');
-      g.addColorStop(0.62, '#5d3a78');
-      g.addColorStop(0.8, '#a8557f');
-      g.addColorStop(0.92, '#dd8474');
-      g.addColorStop(1, '#f3b07a');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, horizon);
-      ctx.fillStyle = '#3a3050';
-      ctx.fillRect(0, horizon, w, h - horizon);
-
-      // Stars, only where the sky is dark enough to show them.
-      for (let i = 0; i < 520; i++) {
-        const y = rand() * rand() * horizon * 0.62;
-        ctx.fillStyle = `rgba(255,244,230,${0.25 + rand() * 0.6})`;
-        const s = rand() > 0.93 ? 2.4 : 1.3;
-        ctx.fillRect(rand() * w, y, s, s);
-      }
-
-      // The afterglow sits in the west, to the left of the house.
-      const glow = ctx.createRadialGradient(w * 0.42, horizon, 0, w * 0.42, horizon, w * 0.3);
-      glow.addColorStop(0, 'rgba(255,196,128,0.6)');
-      glow.addColorStop(0.4, 'rgba(255,140,110,0.24)');
-      glow.addColorStop(1, 'rgba(255,120,120,0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, w, horizon);
-
-      // Long, thin clouds catching the last light from below. Drawn twice so they wrap.
-      for (let i = 0; i < 46; i++) {
-        const cx = rand() * w;
-        const cy = horizon * (0.42 + rand() * 0.5);
-        const len = 120 + rand() * 420;
-        const thick = 5 + rand() * 20;
-        const lit = (cy / horizon - 0.4) / 0.6;
-        for (const dx of [-w, 0, w]) {
-          const cg = ctx.createRadialGradient(cx + dx, cy, 0, cx + dx, cy, len / 2);
-          cg.addColorStop(0, `rgba(${Math.round(150 + lit * 105)},${Math.round(96 + lit * 70)},${Math.round(150 - lit * 20)},${0.2 + rand() * 0.2})`);
-          cg.addColorStop(1, 'rgba(120,80,140,0)');
-          ctx.save();
-          ctx.translate(cx + dx, cy);
-          ctx.scale(1, thick / len);
-          ctx.translate(-cx - dx, -cy);
-          ctx.fillStyle = cg;
-          ctx.fillRect(cx + dx - len / 2, cy - len / 2, len, len);
-          ctx.restore();
-        }
-      }
-
-      // Hills. Whole-number frequencies, so the ridge line meets itself at the seam.
-      const ridge = (base, amp, phases, color) => {
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        for (let x = 0; x <= w; x += 4) {
-          const a = (x / w) * Math.PI * 2;
-          let y = 0;
-          phases.forEach(([f, p, k]) => (y += Math.sin(a * f + p) * k));
-          ctx.lineTo(x, horizon - base - y * amp);
-        }
-        ctx.lineTo(w, h);
-        ctx.closePath();
-        ctx.fill();
-      };
-      ridge(26, 16, [[3, 0.4, 1], [7, 1.9, 0.5], [13, 4.2, 0.28], [29, 2.2, 0.1]], '#3b2c56');
-      ridge(10, 11, [[4, 2.6, 1], [9, 0.3, 0.55], [17, 5.1, 0.3], [37, 1.2, 0.12]], '#251d3a');
-
-      // The town: a scatter of warm windows along the foot of the hills.
-      for (let i = 0; i < 1500; i++) {
-        const a = rand();
-        const cluster = 0.5 + 0.5 * Math.sin(a * Math.PI * 2 * 5 + 1.3) * Math.sin(a * Math.PI * 2 * 2 + 0.4);
-        if (rand() > cluster * 0.9 + 0.08) continue;
-        const y = horizon - 2 - rand() * rand() * 22;
-        const warm = rand();
-        ctx.fillStyle = `rgba(255,${Math.round(170 + warm * 60)},${Math.round(90 + warm * 110)},${0.5 + rand() * 0.5})`;
-        const s = rand() > 0.9 ? 2.2 : 1.3;
-        ctx.fillRect(a * w, y, s, s);
-      }
-      const haze = ctx.createLinearGradient(0, horizon - 40, 0, horizon + 6);
-      haze.addColorStop(0, 'rgba(255,170,120,0)');
-      haze.addColorStop(1, 'rgba(255,170,120,0.2)');
-      ctx.fillStyle = haze;
-      ctx.fillRect(0, horizon - 40, w, 46);
-    },
-    { mip: false },
-  );
-}
-
 /**
  * A tiny painted cubemap standing in for an HDRI: dusk sky above, a band of
  * afterglow at the horizon, and the lit house to the north, which is what the
- * wet driveway mirrors when you look back at the house from outside.
+ * wet driveway mirrors when you look back at the house from outside. Only
+ * there for the first frames: the sky (sky.js) repaints it for the hour.
  */
 export function houseEnvironment(scene) {
   const face = (paint) => {

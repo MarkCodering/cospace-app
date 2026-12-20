@@ -1,5 +1,5 @@
-// The big screen in the living room. Idle, it is the house dashboard (clock,
-// invite code, who is in).
+// The big screen in the living room. Idle, it is the house dashboard (the
+// host's clock, invite code, who is in).
 // When someone shares their screen it shows that stream, and the light it throws
 // into the room follows the picture, ambilight style.
 //
@@ -50,7 +50,9 @@ export class Monitor {
     this.video = null;
     this.videoTexture = null;
     this.presenterName = '';
-    this.minute = -1;
+    this.minute = '';
+    this.clockFn = null; // where the time on the dashboard comes from (the room's sky)
+    this.clockCheck = 0;
     this.sampleClock = 0;
     this.glow = IDLE_GLOW.clone();
     this.glowTarget = IDLE_GLOW.clone();
@@ -98,6 +100,12 @@ export class Monitor {
     this.probeCtx = this.probe.getContext('2d', { willReadFrequently: true });
 
     this.#drawIdle();
+  }
+
+  /** Show the time from `fn` (see Sky.clock) instead of this machine's. */
+  setClock(fn) {
+    this.clockFn = fn;
+    if (!this.video) this.#drawIdle();
   }
 
   setInfo(info) {
@@ -222,9 +230,13 @@ export class Monitor {
         this.intensityTarget = 9;
       }
     } else if (!this.video) {
-      // Tick the clock on the dashboard once a minute.
-      const minute = new Date().getMinutes();
-      if (minute !== this.minute) this.#drawIdle();
+      // Tick the clock on the dashboard when the minute (or the host) changes.
+      this.clockCheck += dt;
+      if (this.clockCheck >= 1) {
+        this.clockCheck = 0;
+        const c = this.#clockNow();
+        if (`${c.time}|${c.place}|${c.next}` !== this.minute) this.#drawIdle();
+      }
     } else {
       this.sampleClock += dt;
       if (this.sampleClock > 0.25 && this.video.readyState >= 2) {
@@ -259,12 +271,23 @@ export class Monitor {
     this.light.intensity = this.intensity;
   }
 
+  #clockNow() {
+    if (this.clockFn) return this.clockFn();
+    const now = new Date();
+    return {
+      time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }),
+      date: now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }),
+      place: '',
+      next: '',
+    };
+  }
+
   #drawIdle() {
     const ctx = this.idle.getContext();
     const w = 1600;
     const h = 900;
-    const now = new Date();
-    this.minute = now.getMinutes();
+    const clock = this.#clockNow();
+    this.minute = `${clock.time}|${clock.place}|${clock.next}`;
 
     // Low orbit: black sky, a few stars, and the lit edge of the Earth below.
     ctx.fillStyle = '#04060c';
@@ -335,20 +358,24 @@ export class Monitor {
 
     ctx.fillStyle = '#f2f6ff';
     ctx.font = `300 190px ${SANS}`;
-    const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-    ctx.fillText(time, 86, 400);
+    ctx.fillText(clock.time, 86, 400);
     ctx.fillStyle = 'rgba(215,228,255,0.8)';
     ctx.font = `400 40px ${SANS}`;
-    ctx.fillText(now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), 96, 462);
+    ctx.fillText(clock.place ? `${clock.date}  ·  ${clock.place}` : clock.date, 96, 462, 900);
+    if (clock.next) {
+      ctx.fillStyle = 'rgba(255,214,160,0.85)';
+      ctx.font = `400 30px ${SANS}`;
+      ctx.fillText(clock.next, 96, 510, 900);
+    }
 
     ctx.fillStyle = '#ffd9a8';
     ctx.font = `italic 500 54px ${SERIF}`;
-    ctx.fillText(this.info.roomName, 96, 566, 860);
+    ctx.fillText(this.info.roomName, 96, 586, 860);
 
     // Who is here.
     const people = this.info.people.slice(0, 8);
     let x = 96;
-    const y = 610;
+    const y = 622;
     ctx.font = `600 30px ${SANS}`;
     for (const p of people) {
       const tw = Math.min(260, ctx.measureText(p.name).width);

@@ -7,6 +7,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { createStage } from './scene/stage.js';
 import { buildHouse } from './scene/house.js';
 import { Monitor } from './scene/monitor.js';
+import { Sky } from './scene/sky.js';
 import { Avatar, lerpAngle } from './scene/avatar.js';
 import { SEATS, MONITOR, resolveCollisions, floorHeight } from './scene/layout.js';
 import { Controls } from './controls.js';
@@ -36,12 +37,16 @@ const canvas = document.getElementById('stage');
 let stage;
 let house;
 let monitor;
+let sky;
 try {
   // ?quality=high pins every effect on, ?quality=low starts lean; default adapts to the frame rate.
   const quality = new URLSearchParams(location.search).get('quality');
   stage = createStage(canvas, quality === 'high' || quality === 'low' ? quality : 'auto');
   house = buildHouse(stage.scene);
   monitor = new Monitor(stage.scene, house);
+  // Daylight and the night sky, on the room host's clock (until then, our own).
+  sky = new Sky(stage, house);
+  monitor.setClock(() => sky.clock());
 } catch (err) {
   console.error(err);
   ui.fatal('CoSpace needs WebGL 2 to draw the house, and this browser would not start it.');
@@ -178,11 +183,11 @@ async function knock(message) {
 ui.initLobby({
   onJoin: ({ name, color, code }) => {
     identity = { name, color };
-    knock({ t: 'join', code, name, color });
+    knock({ t: 'join', code, name, color, tz: sky.ownZone });
   },
   onCreate: ({ name, color }) => {
     identity = { name, color };
-    knock({ t: 'create', name, color });
+    knock({ t: 'create', name, color, tz: sky.ownZone });
   },
 });
 
@@ -282,6 +287,8 @@ net.on('joined', (msg) => {
   room = { id: msg.id, code: msg.code, roomName: msg.roomName, me, peers: new Map(), rtc, presenter: null };
   for (const peer of msg.peers) addPeer(peer, false);
   applyPresenter(msg.presenter);
+  sky.noteServerClock(msg.now);
+  sky.setHost(msg.sky);
   tv.noteClock(msg.now);
   tv.apply(msg.tv);
   refreshTv();
@@ -305,6 +312,7 @@ net.on('joined', (msg) => {
       ? `You joined ${msg.roomName}. ${msg.peers.length === 1 ? `${msg.peers[0].name} is here.` : `${msg.peers.length} others are here.`}`
       : `Welcome to ${msg.roomName}. Share the code ${msg.code} to bring friends in.`,
   );
+  announceSky(msg.sky, msg.you.name);
   if (tv.item) ui.chatSystem(`The TV is on: ${tv.view().title}.`);
   stage.followTarget.set(me.x, 1.3, me.z);
   ui.enterRoomUi();
@@ -312,6 +320,20 @@ net.on('joined', (msg) => {
     controls.enabled = true;
   });
   watchPerformance();
+});
+
+/** Say whose clock the light in the house follows, when it is not your own. */
+function announceSky(host, myName) {
+  if (!host?.tz || host.by === myName) return;
+  const c = sky.clock();
+  if (host.tz === sky.ownZone) ui.chatSystem(`The light follows ${host.by}'s clock, which is the same as yours.`);
+  else ui.chatSystem(`The light follows ${host.by}'s clock: it is ${c.time} in ${c.place}.`);
+}
+
+net.on('sky', (msg) => {
+  if (!room) return;
+  sky.setHost(msg.sky);
+  announceSky(msg.sky, room.me.name);
 });
 
 net.on('close', () => {
@@ -324,7 +346,7 @@ net.on('close', () => {
     attempt += 1;
     try {
       await net.connect();
-      net.send({ t: 'join', code: room.code, name: identity.name, color: identity.color });
+      net.send({ t: 'join', code: room.code, name: identity.name, color: identity.color, tz: sky.ownZone });
     } catch {
       if (attempt >= 8) {
         ui.toast('Could not reconnect. Reload the page to try again.', 10000);
@@ -542,6 +564,7 @@ let stuck = 0;
 
 scene.onBeforeRenderObservable.add(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
+  sky.update(dt);
   monitor.update(dt);
   if (!room) return;
   const me = room.me;
@@ -647,6 +670,7 @@ scene.onBeforeRenderObservable.add(() => {
     const fromScreen = Math.hypot(me.x - MONITOR.x, me.z - MONITOR.z) + (me.level ? 9 : 0);
     tv.setGain(tvTheater ? 1 : Math.min(1, Math.max(0.1, 1 - (fromScreen - 6.5) / 16)));
     ui.tv.progress(tv.view());
+    ui.setClock(sky.clock());
 
     for (const [id, peer] of room.peers) {
       // Voices carry across a room and thin out across the house, but never quite go.
@@ -676,4 +700,4 @@ function watchPerformance() {
 }
 
 // Handy when poking at the app from the console.
-window.cospace = { stage, house, monitor, tv, get room() { return room; } };
+window.cospace = { stage, house, monitor, sky, tv, get room() { return room; } };

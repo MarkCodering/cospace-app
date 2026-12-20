@@ -12,6 +12,7 @@ import { WebSocketServer } from 'ws';
 
 import { parseMedia } from '../shared/media.js';
 import { MAX_SEATS, clampToLevel, spawnPoint } from '../shared/room.js';
+import { validZone } from '../shared/sky.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -124,6 +125,9 @@ export function createCoSpaceServer(options = {}) {
       tv: { item: null, playing: false, pos: 0, at: 0, queue: [], seq: 0 },
       history: [],
       expiry: null,
+      // Whose clock the daylight follows: { tz, by }. The host's time zone, and
+      // nothing finer: every guest turns it into a place on their own.
+      sky: null,
     };
     rooms.set(code, room);
     return room;
@@ -525,6 +529,13 @@ export function createCoSpaceServer(options = {}) {
     client.room = room;
     const peers = [...room.peers.values()].map(publicPeer);
     room.peers.set(client.id, client);
+    // The room keeps the clock of whoever opened it (or, for a permanent room,
+    // of whoever walks into it first).
+    const tz = validZone(msg.tz);
+    if (!room.sky && tz) {
+      room.sky = { tz, by: client.name };
+      broadcast(room, { t: 'sky', sky: room.sky }, client);
+    }
     send(client, {
       t: 'joined',
       id: client.id,
@@ -533,6 +544,7 @@ export function createCoSpaceServer(options = {}) {
       you: publicPeer(client),
       peers,
       presenter: room.presenter,
+      sky: room.sky,
       tv: tvSnapshot(room.tv),
       now: Date.now(),
       history: room.history,
@@ -554,6 +566,8 @@ export function createCoSpaceServer(options = {}) {
     broadcast(room, { t: 'peer-leave', id: client.id });
     // Nobody is watching: hold the film so the next person in finds it where it was left.
     if (room.peers.size === 0 && room.tv.playing) holdTv(room);
+    // A permanent room has no owner: the next person in brings their own clock.
+    if (room.peers.size === 0 && room.persistent) room.sky = null;
     if (room.peers.size === 0 && !room.persistent) {
       // Keep the code alive for a while so a refresh or a late friend still gets in.
       room.expiry = setTimeout(() => {

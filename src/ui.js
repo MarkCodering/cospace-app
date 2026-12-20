@@ -112,6 +112,15 @@ export function enterRoomUi() {
 
 // ------------------------------------------------------------------ HUD ---
 
+/** The host's time of day under the room's name. */
+export function setClock({ time, place, by, up, next }) {
+  const el = $('room-clock');
+  const text = `${up ? '☀\uFE0E' : '☾\uFE0E'} ${time} in ${place}`;
+  if (el.textContent === text) return;
+  el.textContent = text;
+  el.title = `${by ? `The light follows ${by}'s clock in ${place}` : `The light follows the clock in ${place}`}. ${next}.`;
+}
+
 export function setRoom({ roomName, code }) {
   $('room-name').textContent = roomName;
   $('room-code').textContent = code;

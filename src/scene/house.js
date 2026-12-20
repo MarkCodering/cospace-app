@@ -1,13 +1,12 @@
 // Builds the house and its grounds: a two-storey concrete, walnut and glass
-// home on a hillside at dusk, lit the way the drawings show it, with a warm
-// strip of light under every step, slab and shelf.
+// home on a hillside, with a warm strip of light under every step, slab and
+// shelf. The sky and the daylight over it are in sky.js, on the host's clock.
 //
 // The glass front faces south and is drawn as frames only, so the camera can
 // look (and pull back) straight through it.
 
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
-import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
@@ -350,19 +349,6 @@ function buildSigns(scene) {
   sign('sign-hyrox', T.lettering(scene, 'hyrox', 1024, 256, [['HYROX', 200, 800, 'sans', '#fff6c8']], { glow: '#f2c230' }), 3.2, 0.8, -12.2, 2.78, Z1 - 0.012);
 }
 
-function buildSky(scene) {
-  const sky = CreateSphere('sky', { diameter: 520, segments: 24, sideOrientation: Mesh.BACKSIDE }, scene);
-  const mat = unlit(scene, 'sky', T.skyDome(scene), 1.0);
-  mat.fogEnabled = false;
-  mat.backFaceCulling = true;
-  sky.material = mat;
-  sky.rotation.y = Math.PI * 0.42;
-  sky.infiniteDistance = true;
-  sky.isPickable = false;
-  sky.applyFog = false;
-  return sky;
-}
-
 /** Pools and streaks of lamp light painted onto the surfaces beneath them. */
 function buildLightDecals(scene) {
   const make = (name, texture, list, alpha) => {
@@ -495,7 +481,6 @@ export function buildHouse(scene) {
   }
 
   buildSigns(scene);
-  buildSky(scene);
   const decals = buildLightDecals(scene);
 
   // Invisible sheets the pointer is tested against, one per floor.
@@ -530,20 +515,41 @@ export function buildHouse(scene) {
     }
   };
 
-  // --- Movie night: `k` runs from 0 (the house as it is) to 1 (the living
-  // room down low so the screen carries it). The rest of the house stays lit.
+  // Two things turn the lamps up and down. Movie night: `mood` runs from 0 (the
+  // house as it is) to 1 (the living room down low so the screen carries it).
+  // Daylight: `lamps` is 1 after dark and less by day, when only a warm accent
+  // is left; `pools` fades the painted light pools and the wet streaks.
   const lerp = (a, z, k) => a + (z - a) * k;
-  const full = { living: lights.lamps.living.intensity, kitchen: lights.lamps.kitchen.intensity, pools: decals.living.alpha };
-  let applied = -1;
-  const setMood = (k) => {
-    k = Math.min(1, Math.max(0, k));
-    if (Math.abs(k - applied) < 0.002) return;
-    applied = k;
-    lights.lamps.living.intensity = lerp(full.living, full.living * 0.14, k);
-    lights.lamps.kitchen.intensity = lerp(full.kitchen, full.kitchen * 0.55, k);
-    decals.living.alpha = lerp(full.pools, full.pools * 0.25, k);
-    for (const [mat, low] of [[m.spotLiving, 0.1], [m.ledLiving, 0.55]]) mat.metadata.glow.scaleToRef(lerp(1, low, k), mat.emissiveColor);
+  const base = Object.fromEntries(Object.entries(lights.lamps).map(([name, light]) => [name, light.intensity]));
+  const FILM = { living: 0.14, kitchen: 0.55 };
+  const FIRES = ['patio', 'terrace']; // a fire is a fire, day or night
+  const full = { pools: decals.pools.alpha, living: decals.living.alpha, streaks: decals.streaks.alpha };
+  const level = { mood: 0, lamps: 1, pools: 1 };
+  const apply = () => {
+    const { mood, lamps, pools } = level;
+    for (const [name, light] of Object.entries(lights.lamps)) {
+      if (name === 'screen') continue; // the screen's glow belongs to the monitor
+      const day = FIRES.includes(name) ? Math.max(lamps, 0.6) : lamps;
+      light.intensity = base[name] * day * (FILM[name] ? lerp(1, FILM[name], mood) : 1);
+    }
+    decals.pools.alpha = full.pools * pools;
+    decals.streaks.alpha = full.streaks * pools;
+    decals.living.alpha = full.living * pools * lerp(1, 0.25, mood);
+    for (const mat of [m.led, m.spot, m.shade, m.white]) mat.metadata.glow.scaleToRef(lamps, mat.emissiveColor);
+    for (const [mat, low] of [[m.spotLiving, 0.1], [m.ledLiving, 0.55]]) mat.metadata.glow.scaleToRef(lamps * lerp(1, low, mood), mat.emissiveColor);
   };
+  const set = (key, value) => {
+    value = Math.min(1, Math.max(0, value));
+    if (Math.abs(value - level[key]) < 0.002) return;
+    level[key] = value;
+    apply();
+  };
+  const setMood = (k) => set('mood', k);
+  const setDaylight = (lamps, pools) => {
+    set('lamps', lamps);
+    set('pools', pools);
+  };
+  apply();
 
-  return { ...lights, materials: m, setMood, lightPerson, adopt, picks };
+  return { ...lights, materials: m, setMood, setDaylight, lightPerson, adopt, picks };
 }
