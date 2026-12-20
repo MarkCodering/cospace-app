@@ -367,3 +367,39 @@ test('a presentation puts the film on hold, and the TV waits for the presenter',
   assert.equal(m.tv.playing, true);
   done();
 });
+
+test("the room's daylight follows the clock of whoever opened it", async () => {
+  // A server of its own: the one above has rate-limited this address by now.
+  const hub = createCoSpaceServer();
+  const at = await hub.listen(0, '127.0.0.1');
+  const host = await connect(at);
+  host.send({ t: 'create', name: 'Mark', tz: 'Asia/Taipei' });
+  const joined = await host.next('joined');
+  assert.deepEqual(joined.sky, { tz: 'Asia/Taipei', by: 'Mark' });
+
+  // A guest brings their own zone, but the room keeps the host's.
+  const guest = await connect(at);
+  guest.send({ t: 'join', code: joined.code, name: 'Ada', tz: 'Europe/London' });
+  assert.deepEqual((await guest.next('joined')).sky, { tz: 'Asia/Taipei', by: 'Mark' });
+
+  // Anything that is not a real time zone is ignored.
+  const odd = await connect(at);
+  odd.send({ t: 'create', name: 'Eve', tz: '../../etc/passwd' });
+  assert.equal((await odd.next('joined')).sky, null);
+  await hub.close();
+});
+
+test('a permanent room takes the clock of the first one in, until it empties', async () => {
+  const hub = createCoSpaceServer({ inviteCodes: ['SUNNY7'] });
+  const at = await hub.listen(0, '127.0.0.1');
+  const a = await connect(at);
+  a.send({ t: 'join', code: 'SUNNY7', name: 'A', tz: 'America/New_York' });
+  assert.equal((await a.next('joined')).sky.tz, 'America/New_York');
+  a.close();
+  await new Promise((r) => setTimeout(r, 80));
+  const b = await connect(at);
+  b.send({ t: 'join', code: 'SUNNY7', name: 'B', tz: 'Australia/Sydney' });
+  assert.deepEqual((await b.next('joined')).sky, { tz: 'Australia/Sydney', by: 'B' });
+  b.close();
+  await hub.close();
+});

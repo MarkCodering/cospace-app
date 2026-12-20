@@ -14,7 +14,7 @@ Built with [Babylon.js](https://www.babylonjs.com/) and a tiny Node WebSocket se
 
 ## The house
 
-Two floors on a hillside at dusk, with room for a crowd to spread out and 41 places to sit.
+Two floors on a hillside, with room for a crowd to spread out and 41 places to sit.
 
 - **Ground floor:** a pergola patio with a fire table, the gym, the living room with the TV, the kitchen and dining table, the entry hall, and the garage and maker zone.
 - **Upstairs:** the bedroom, the study, a landing with a sofa, and the roof terrace over the garage. The stairs are straight ahead of the front door.
@@ -30,6 +30,19 @@ Two floors on a hillside at dusk, with room for a crowd to spread out and 41 pla
 - **Sit down.** Sofas, armchairs, dining chairs, stools, the desk, the fire tables. Sitting in front of the TV turns your camera to face it.
 
 When nothing is on, the TV shows the time, who is in the house and the invitation code.
+
+### Day and night, on the host's clock
+
+The sky over the house follows the real time of day where the host is. Whoever opens a room shares their time zone, and everyone who joins sees the same sky, worked out from that zone's city and the current time:
+
+- **The sun and the moon are where they really are** for that place. Shadows move through the day, the sun sets behind the hills, and the moon shows its real phase.
+- **Day, dusk and night.** Blue sky and sunlight by day, the warm glow at sunrise and sunset, then a dark sky with stars turning about the pole, the Milky Way, and the town lights in the hills.
+- **The lamps follow the light.** By day the house is lit by the sun and only a warm accent is left on; at dusk the lamps, light strips and garden lights come up.
+- **The host's clock is on show.** The room card shows the host's local time and city (hover it for the next sunrise or sunset), and the TV dashboard shows the same.
+
+Only the name of the time zone (for example `Asia/Taipei`) is sent to the server, never a position. A permanent room from `INVITE_CODES` takes the clock of the first person in, until it empties again. Before you join a room, the lobby shows your own sky.
+
+To see another time of day, add `?time=21:30` to the page URL (the clock carries on from there), and `&speed=600` to run it 600 times faster.
 
 ### Watching together
 
@@ -83,7 +96,7 @@ npm start
 
 Then open http://localhost:3000, enter a name and choose "Open a new room and get a code".
 
-For development, `npm run dev` runs the room server and Vite with hot reload together (open http://localhost:5173). `npm test` runs the server, link-parsing and floor-plan tests.
+For development, `npm run dev` runs the room server and Vite with hot reload together (open http://localhost:5173). `npm test` runs the server, link-parsing, floor-plan and sky tests.
 
 ## Invite your friends
 
@@ -130,7 +143,7 @@ All optional. Set them as environment variables or in a `.env` file (see `.env.e
 | `ICE_SERVERS` | Google STUN | WebRTC ICE servers as JSON. Add a TURN server if some friends cannot connect. |
 | `VITE_SERVER_URL` | this site | Build-time only: where the client finds the room server when it is hosted somewhere else. |
 
-Add `?quality=high` or `?quality=low` to the page URL to pin the visual quality. By default it starts high and sheds effects if the frame rate drops.
+Add `?quality=high` or `?quality=low` to the page URL to pin the visual quality. By default it starts high and sheds effects if the frame rate drops. `?time=HH:MM` and `?speed=N` change the clock the sky follows (see "Day and night").
 
 ## How invitation codes work
 
@@ -153,6 +166,7 @@ server/index.js        HTTP static server + WebSocket room hub (codes, presence,
 api/ws.js, vercel.json The same room hub as a Vercel Function
 shared/room.js         Walkable bounds per floor and spawn points, used by server and client
 shared/media.js        Turns a pasted link into something the TV can play
+shared/sky.js          Sun and moon positions, sunrise and sunset, time zone to place
 src/main.js            Wires the scene, network and media together; the frame loop
 src/net.js             WebSocket client
 src/rtc.js             WebRTC mesh: microphone, screen share, speaking detection
@@ -161,13 +175,14 @@ src/ui.js, style.css   Lobby, HUD, chat, TV remote, toasts
 src/controls.js        Keyboard, tap-to-walk, touch joystick
 src/scene/layout.js    Floor plan of both levels: rooms, stairs, seats, collision, camera limits
 src/scene/builder.js   Mesh and material helpers; merges static geometry per material and lighting zone
-src/scene/house.js     The shell, stairs, grounds, sky, signs and lights
+src/scene/house.js     The shell, stairs, grounds, signs and lights
+src/scene/sky.js       The sky dome (sun, moon, stars, clouds, hills) and the daylight, on the host's clock
 src/scene/rooms.js     Furniture, room by room
 src/scene/textures.js  Procedural textures (concrete, stone, wood, the dusk sky, lettering, ...)
 src/scene/stage.js     Engine, camera, post-processing, adaptive quality
 src/scene/avatar.js    Avatars, name plates, speech bubbles, reactions
 src/scene/monitor.js   The TV: dashboard, screen share, and the window the video shows through
-test/                  Server, link-parsing and floor-plan tests
+test/                  Server, link-parsing, floor-plan and sky tests
 ```
 
 The TV picture is the real YouTube/Vimeo/Twitch player, not a texture: the screen in the 3D scene is a transparent window in the canvas, and the player sits behind it, bent into the same perspective with a CSS transform. That is why people and furniture in front of the TV still cover it.
