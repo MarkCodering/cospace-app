@@ -9,5 +9,6 @@ export { publicSnapshot, sanitizePublic, PUBLIC_VERSION } from './public.js';
 export * as selectors from './selectors.js';
 export * as format from './format.js';
 export * as effects from './effects.js';
+export * as data from './data/index.js';
 export * as rng from './rng.js';
 export * as kit from './kit.js';
