@@ -441,7 +441,7 @@ export function initHud(actions) {
   $('prompt').addEventListener('click', () => actions.sit());
 
   window.addEventListener('keydown', (event) => {
-    if (!document.body.classList.contains('in-room') || document.body.classList.contains('mapping')) return;
+    if (!document.body.classList.contains('in-room') || document.body.matches('.mapping,.driving')) return;
     const typing = event.target instanceof HTMLInputElement && event.target.type !== 'range';
     if (event.key === 'Escape') {
       if (theater.isOpen) theater.close();

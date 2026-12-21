@@ -66,6 +66,10 @@ const terrain = `
 uniform sampler2D aerial;
 uniform sampler2D streets;
 uniform sampler2D town;
+uniform sampler2D pavement;
+uniform vec3 parcel;
+uniform vec4 vehicle;
+uniform float braking;
 void main() {
   vec3 delta = vPosition - eye;
   // Undo the site's rotation to register the aerial and road layers.
@@ -82,13 +86,37 @@ void main() {
   float local = smoothstep(26.,90.,length(en));
   albedo = mix(vec3(.23,.31,.17), albedo, local);
   albedo *= 1. - network.r * .31;
+  vec2 tile = (en-parcel.xy)/parcel.z;
+  vec4 road = texture2D(pavement,tile+.5);
+  float nearRoad = (1.-smoothstep(.40,.49,max(abs(tile.x),abs(tile.y))))*road.a;
+  float close = 1.-smoothstep(25.,100.,length(delta));
+  float grit = hash(floor(en*46.))-.5;
+  float mottling = hash(floor(en*6.))-.5;
+  vec3 asphalt = road.rgb+vec3(.018,.008,0.);
+  asphalt += close*(grit*.075+mottling*.045);
+  vec2 joint = smoothstep(.466,.493,abs(fract(en*.49)-.5));
+  asphalt *= 1.-max(joint.x,joint.y)*.17*close*smoothstep(.51,.66,road.g);
+  albedo = mix(albedo,asphalt,nearRoad);
   vec3 col = lit(pow(albedo,vec3(2.2)),normalize(vNormal));
   // Lit streets and widely scattered windows in the neighbouring towns.
   vec2 cell = floor(en / 14.);
   float settlement = smoothstep(.33,.67,albedo.r) * smoothstep(.26,.62,albedo.b);
   float lights = settlement * smoothstep(.73,.97, hash(cell));
   float traffic = network.g * (.24 + .76 * hash(cell));
-  col += windows * vec3(1.,.49,.18) * (.62 * lights + traffic) * local;
+  col += windows * vec3(1.,.49,.18) * (.62 * lights + traffic) * local * (1.-nearRoad);
+  col += windows * nearRoad * (albedo*.082+vec3(.004,.006,.012));
+  if (dot(vehicle.zw,vehicle.zw) > .1) {
+    vec2 rel = en-vehicle.xy;
+    float forward = dot(rel,vehicle.zw);
+    float side = abs(dot(rel,vec2(vehicle.w,-vehicle.z)));
+    vec2 edge = max(vec2(0.),vec2(side-.8,abs(forward)-1.96));
+    col *= .22+.78*smoothstep(.02,.78,length(edge));
+    float beam = (1.-smoothstep(3.,32.,forward))*smoothstep(1.9,4.,forward);
+    float cone = 1.-smoothstep(.14,.46,abs(side-.7)/max(.5,forward));
+    float back = smoothstep(2.,2.5,-forward)*(1.-smoothstep(2.5,4.6,-forward));
+    col += windows*albedo*(beam*cone*vec3(.92,.97,1.12)
+      +back*(1.-smoothstep(.1,1.,abs(side-.62)))*vec3(.46+.65*braking,.001,0.));
+  }
   gl_FragColor = vec4(atmosphere(col,delta),1.);
 }`;
 
@@ -163,13 +191,14 @@ export function makeBayShaders(scene) {
       vertexSource: vertex, fragmentSource: common + fragment,
     }, {
       attributes: city ? ['position','normal','uv','color'] : ['position','normal'],
-      uniforms: ['worldViewProjection','eye','sun','sunColor','haze','sky','daylight','dusk','windows','time'],
+      uniforms: ['worldViewProjection','eye','sun','sunColor','haze','sky','daylight','dusk','windows','time',
+        'vehicle','parcel','braking'],
       defines: city ? ['#define CITY'] : [], samplers,
     });
     shader.backFaceCulling = !city;
     return shader;
   };
-  const ground = make('ground', terrain, ['aerial','town','streets']);
+  const ground = make('ground', terrain, ['aerial','town','streets','pavement']);
   const city = make('city', facade, [], true);
   const sea = make('water', water);
   const materials = [ground, city, sea];

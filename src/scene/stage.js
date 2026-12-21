@@ -160,7 +160,7 @@ export function createStage(canvas, quality = 'auto') {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
     stage.time += dt;
 
-    if (stage.mode === 'free' || stage.mode === 'map') return;
+    if (stage.mode === 'free' || stage.mode === 'map' || stage.mode === 'drive') return;
 
     if (stage.mode === 'lobby') {
       // A slow, breathing drift while people are at the door.

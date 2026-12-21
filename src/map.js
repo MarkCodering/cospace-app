@@ -112,7 +112,7 @@ export function initMap(stage, controls) {
   const params = ['alpha','beta','radius','lowerRadiusLimit','upperRadiusLimit','lowerBetaLimit','upperBetaLimit',
     'minZ','fov','panningSensibility','angularSensibilityX','angularSensibilityY','wheelDeltaPercentage','pinchDeltaPercentage'];
   function open(button) {
-    if (previous || stage.transition || (stage.mode === 'lobby' && $('join').disabled) ||
+    if (previous || stage.mode === 'drive' || stage.transition || (stage.mode === 'lobby' && $('join').disabled) ||
         document.body.classList.contains('tv-theater') || !$('theater').hidden) return;
     previous = { button, mode: stage.mode, enabled: controls.enabled, target: camera.target.clone(),
       offset: camera.targetScreenOffset.clone(), params: Object.fromEntries(params.map(k => [k,camera[k]])) };
@@ -147,7 +147,7 @@ export function initMap(stage, controls) {
     document.body.classList.remove('mapping');
     $('lobby').inert = $('hud').inert = false;
     panel.hidden = true;
-    button.focus({ preventScroll: true });
+    (mode === 'room' ? $('stage') : button).focus({ preventScroll: true });
   }
 
   scene.onBeforeRenderObservable.add(() => { if (previous) updateCamera(); });
@@ -189,4 +189,5 @@ export function initMap(stage, controls) {
       else camera.beta += key === 'arrowup' ? -.05 : .05;
     }
   }, true);
+  return { close };
 }

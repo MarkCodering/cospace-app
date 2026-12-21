@@ -5,6 +5,8 @@ import { rng } from '../textures.js';
 import { SITE } from './projection.js';
 import { readBay } from './data.js';
 import { surface } from './surface.js';
+import { makeNetwork } from '../../driving/network.js';
+import { streetDetail } from './streets.js';
 import { cityBlocks, terrain } from './geometry.js';
 import { landmarks } from './landmarks.js';
 import { makeBayShaders } from './shaders.js';
@@ -57,6 +59,8 @@ export async function buildBay(stage, sky) {
   shaders.ground.setTexture('town',town);
   shaders.ground.setTexture('streets',streetMap(scene,roads));
   const land = surface(axis,heights);
+  const network = makeNetwork();
+  const street = streetDetail(scene,network,shaders.ground);
   terrain(scene,shaders.ground,land);
   cityBlocks(scene,shaders.city,buildings,rng(310));
   landmarks(scene,shaders.city);
@@ -72,5 +76,5 @@ export async function buildBay(stage, sky) {
 
   sky.material.setFloat('mapped',1);
   scene.onBeforeCameraRenderObservable.add(() => shaders.update(sky.look,stage.time));
-  return { shaders, land };
+  return { shaders, land, street, network };
 }

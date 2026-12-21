@@ -51,12 +51,16 @@
         <button id="create" class="ghost" type="button">Open a new room and get a code</button>
         <p class="fine">Rooms hold a dozen people. Voice and screen sharing go directly between your browsers.</p>
       </section>
-      <button id="map-lobby" class="map-launch" type="button" aria-controls="map" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>Explore the Bay in 3D</button>
+      <div class="city-launch">
+        <button id="map-lobby" class="map-launch" type="button" aria-controls="map" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>3D map</button>
+        <button id="drive-lobby" class="map-launch ride-launch" type="button" aria-controls="drive" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 2.6-6h12.8l2.6 6v7H3zM3 11h18M6 14h2m8 0h2M5 18v2m14-2v2"/></svg>Drive or ride</button>
+      </div>
     </main>
 
     <section id="map" aria-label="3D map of San Francisco Bay" hidden>
       <div class="map-title"><p class="eyebrow">3D map</p><h2>San Francisco Bay</h2></div>
       <button type="button" id="map-close">Back to house</button>
+      <button id="map-drive" type="button" class="map-launch ride-launch" aria-controls="drive" hidden>Drive or ride</button>
       <div id="map-labels" aria-hidden="true"></div>
       <div class="map-tools" role="group" aria-label="Map controls">
         <button id="map-reset" type="button" title="Reset view (Home)" aria-label="Reset view"><svg id="map-north" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m12 2 6 18-6-4-6 4z"/></svg></button>
@@ -69,6 +73,65 @@
         <span>Drag to orbit · Right-drag to pan · Scroll to zoom</span>
       </div>
       <small class="map-source">DataSF · USGS, The National Map</small>
+    </section>
+
+    <section id="drive" aria-label="Drive through San Francisco" hidden>
+      <button id="drive-exit" class="ride-glass" type="button">Back to house</button>
+      <section id="ride-card" class="ride-glass" aria-labelledby="ride-title">
+        <p class="eyebrow">San Francisco · In-game ride</p>
+        <h2 id="ride-title">Where to?</h2>
+        <canvas id="route-preview" width="680" height="272" aria-label="Trip preview"></canvas>
+        <div class="ride-route">
+          <div id="ride-from">CoSpace, Telegraph Hill</div>
+          <select id="ride-to" aria-label="Destination"></select>
+        </div>
+        <p id="estimate"></p>
+        <div id="ride-modes" role="group" aria-label="Travel mode">
+          <button type="button" data-mode="manual" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="m3.5 10 6 1M20.5 10l-6 1M12 14.5V21"/></svg>Drive myself
+          </button>
+          <button type="button" data-mode="auto" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3 2 21M17 3l5 18M9 17l3-8 3 8-3-1z"/></svg>Self-driving
+          </button>
+          <button type="button" data-mode="waymo" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5V3h6v2M3 12l3-5h12l3 5v6H3zM3 12h18M6 15h1m10 0h1M5 18v2m14-2v2"/></svg>Waymo
+          </button>
+        </div>
+        <p id="ride-copy"></p>
+        <button type="button" id="ride-start" class="primary">Start self-driving</button>
+      </section>
+      <section id="ride-status" class="ride-glass" role="status" hidden>
+        <p class="eyebrow" id="ride-state"></p>
+        <h2 id="ride-heading"></h2>
+        <p id="ride-message"></p>
+        <button type="button" id="ride-next" class="primary"></button>
+      </section>
+      <div id="ride-hud" hidden>
+        <div class="ride-glass" id="guidance">
+          <strong id="direction" aria-hidden="true"></strong>
+          <div><strong id="next-turn"></strong><span id="current-street"></span></div>
+        </div>
+        <div class="ride-actions">
+          <button type="button" class="ride-glass" id="drive-camera" title="Change camera (C)">Chase</button>
+          <button type="button" class="ride-glass" id="drive-pause" title="Pause or resume (P)">Pause</button>
+          <button type="button" class="ride-glass" id="drive-rate" title="Change playback speed">1×</button>
+        </div>
+        <button type="button" class="ride-glass" id="drive-map" title="Toggle full route" aria-pressed="false">
+          <canvas id="navigation" width="504" height="324" aria-label="Live route"></canvas>
+          <strong id="dest-name"></strong>
+          <span id="remaining"></span>
+        </button>
+        <div class="ride-glass" id="dashboard">
+          <div id="speed"><strong id="mph">0</strong><span>mph</span></div>
+          <button id="drive-auto" type="button" title="Toggle self-driving (F)" aria-pressed="true">Self-driving</button>
+          <div id="drive-taxi" hidden>Waymo ride</div>
+        </div>
+        <p id="drive-hint"></p>
+        <div id="pedals" hidden>
+          <div><button type="button" data-control="a" aria-label="Steer left">←</button><button type="button" data-control="d" aria-label="Steer right">→</button></div>
+          <div><button type="button" data-control="s" aria-label="Brake and reverse">↓</button><button type="button" data-control="w" aria-label="Accelerate">↑</button></div>
+        </div>
+      </div>
     </section>
 
     <div id="hud" hidden>
@@ -117,6 +180,10 @@
         <button id="btn-map" type="button" title="Explore the Bay in 3D (G)" aria-controls="map" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>
           <span>Map</span>
+        </button>
+        <button id="btn-drive" type="button" title="Drive or ride (R)" aria-controls="drive" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 2.6-6h12.8l2.6 6v7H3zM3 11h18M6 14h2m8 0h2M5 18v2m14-2v2"/></svg>
+          <span>Ride</span>
         </button>
         <button id="btn-theater" type="button" title="Fill the window with the big screen (T)" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15" /></svg>
