@@ -2,9 +2,9 @@
 // act(state, action) applies one player action. Both run the owning systems
 // from the registry, then hand the happenings to every system.
 
-import { TOTAL_WEEKS, WEEKS_PER_MONTH, WEEKS_PER_QUARTER, WEEKS_PER_YEAR, SAVE_EVERY_WEEKS, CAPS } from './constants.js';
+import { TOTAL_WEEKS, WEEKS_PER_MONTH, WEEKS_PER_QUARTER, WEEKS_PER_YEAR, SAVE_EVERY_WEEKS, CAPS, STAGES } from './constants.js';
 import { SYSTEMS, system } from './registry.js';
-import { emit, toast, log, fail, capEnd, capStart, peak, bump } from './kit.js';
+import { emit, toast, log, fail, capEnd, capStart, peak, bump, happen } from './kit.js';
 import { createCompany, restart } from './state.js';
 import { sanitizePublic } from './public.js';
 import { computeRichList } from './selectors.js';
@@ -278,6 +278,13 @@ function peersAction(state, action) {
   for (const raw of action.peers.slice(0, CAPS.peers)) {
     const snapshot = sanitizePublic(raw);
     if (snapshot && !snapshot.sandbox) peers.push({ ...snapshot, id: String(raw?.id ?? `peer${peers.length}`).slice(0, 40) });
+  }
+  // News may mention another founder's milestone: a peer who moved up a stage since the last list.
+  const before = new Map((state.city?.peers ?? []).map((p) => [p.id, p.stage]));
+  for (const peer of peers) {
+    if (before.has(peer.id) && peer.stage > before.get(peer.id)) {
+      happen(state, 'peer.milestone', { peer: peer.id, peerFounder: peer.founder, peerCompany: peer.company, stage: peer.stage, stageName: STAGES[peer.stage - 1].name });
+    }
   }
   state.city = { peers };
   return { ok: true, count: peers.length };

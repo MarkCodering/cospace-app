@@ -21,7 +21,7 @@ const DEFAULT_COLOR = '#f2a65a';
 export function publicSnapshot(state) {
   const company = state?.company;
   if (!company) return null;
-  const about = state.news.find((item) => item.about === 'you');
+  const about = state.news.find((item) => item.about !== 'city' && item.source !== 'nova');
   return {
     v: PUBLIC_VERSION,
     company: company.name,
