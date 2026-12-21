@@ -79,11 +79,11 @@ test('districts follow the rule of the spec and street names are the fictional o
   // Every junction of the network falls in exactly one known district.
   for (const node of network.nodes.values()) assert.ok(C.DISTRICTS.includes(districtAt(node.p)));
   assert.equal(displayStreet('Market St'), 'SoMarket Ave');
-  assert.equal(displayStreet('CoSpace Drive'), "Ray's Drive");
+  assert.equal(displayStreet("Ray's Drive"), "Ray's Drive");
   assert.equal(displayStreet('Via Bufano'), 'Via Ray');
   assert.equal(displayStreet('Kearny St'), 'Kearny St');
   const names = new Set(network.links.map((l) => l.name));
-  for (const real of ['Market St', 'Telegraph Hill Blvd', 'The Embarcadero', 'Lombard St', 'California St', 'Columbus Ave', 'Van Ness Ave', 'CoSpace Drive',
+  for (const real of ['Market St', 'Telegraph Hill Blvd', 'The Embarcadero', 'Lombard St', 'California St', 'Columbus Ave', 'Van Ness Ave',
     'Dashiell Hammett St', 'Ambrose Bierce St', 'Frank Norris St', 'Via Ferlinghetti', 'Via Bufano', 'Al Scoma Way']) {
     assert.ok(names.has(real), `${real} is not in the dataset`);
     assert.notEqual(displayStreet(real), real);

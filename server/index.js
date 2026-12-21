@@ -1,4 +1,4 @@
-// CoSpace server: serves the built client and runs the realtime room hub.
+// Rise of Unicorns server: serves the built client and runs the realtime room hub.
 //
 // Rooms are in-memory and addressed by invitation code. Nothing about a room
 // is revealed to a socket until it has presented a valid code.
@@ -73,7 +73,7 @@ function parseIceServers(raw) {
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) && parsed.length ? parsed : fallback;
   } catch {
-    console.warn('[cospace] ICE_SERVERS is not valid JSON, using public STUN only');
+    console.warn('[rou] ICE_SERVERS is not valid JSON, using public STUN only');
     return fallback;
   }
 }
@@ -133,7 +133,7 @@ export function createCoSpaceServer(options = {}) {
     return room;
   }
 
-  for (const code of config.inviteCodes) makeRoom(code, 'The Studio', true);
+  for (const code of config.inviteCodes) makeRoom(code, 'San Venturo Bay', true);
 
   // ---------------------------------------------------------------- HTTP ---
 
@@ -175,7 +175,7 @@ export function createCoSpaceServer(options = {}) {
       fs.readFile(file, (readErr, body) => {
         if (readErr) {
           res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-          res.end('CoSpace client is not built yet. Run `npm run build` first.');
+          res.end('Rise of Unicorns client is not built yet. Run `npm run build` first.');
           return;
         }
         const ext = path.extname(file);
@@ -267,7 +267,7 @@ export function createCoSpaceServer(options = {}) {
       try {
         handle(client, msg);
       } catch (err) {
-        console.error('[cospace] handler error', err);
+        console.error('[rou] handler error', err);
       }
     });
   });
@@ -504,7 +504,7 @@ export function createCoSpaceServer(options = {}) {
     do code = generateCode();
     while (rooms.has(code));
     const name = cleanText(msg.name, 20) || 'Guest';
-    const room = makeRoom(code, cleanText(msg.roomName, 32) || `${name}'s space`, false);
+    const room = makeRoom(code, cleanText(msg.roomName, 32) || `${name}'s city`, false);
     enter(client, room, msg);
   }
 
@@ -620,7 +620,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const app = createCoSpaceServer(optionsFromEnv(env));
   const port = Number(env.PORT) || 3000;
   app.listen(port, env.HOST).then((actual) => {
-    console.log(`[cospace] listening on http://localhost:${actual}`);
-    if (env.INVITE_CODES) console.log(`[cospace] permanent rooms: ${[...app.rooms.keys()].join(', ')}`);
+    console.log(`[rou] listening on http://localhost:${actual}`);
+    if (env.INVITE_CODES) console.log(`[rou] permanent cities: ${[...app.rooms.keys()].join(', ')}`);
   });
 }

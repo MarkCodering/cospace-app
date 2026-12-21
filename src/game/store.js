@@ -2,12 +2,12 @@
 // every action and every weekly tick goes through here, and everything that
 // happened as a result (the sim's outbox) leaves through the bus.
 
-import { createGame, tick, act, drainOutbox, serialize, deserialize } from '../../shared/game/index.js';
+import { createGame, tick, act, drainOutbox, serialize } from '../../shared/game/index.js';
 
 /**
  * @param {ReturnType<import('./bus.js').createBus>} bus
  * @param {{ env?: () => object, dev?: boolean }} [options] `env` describes the world outside the sim
- *   (for example whether it is night in the city) and is handed to the sim with every call.
+ *   (whether it is night in the city, who else is in the house) and is handed over with every action.
  */
 export function createStore(bus, options = {}) {
   /** @type {Set<(state: object | null) => void>} */
@@ -15,20 +15,23 @@ export function createStore(bus, options = {}) {
   const env = () => options.env?.() ?? {};
 
   const store = {
-    /** The simulation state, or null before a career is loaded or started. */
+    /**
+     * The simulation state, or null before a career is loaded or started. It is one object for
+     * the whole career: the sim changes it in place, so holding on to it is safe.
+     */
     state: null,
 
     /** Start a new career: the state begins in `mode: 'create'` until the company is created. */
     start(gameOptions) {
       store.state = createGame(gameOptions);
-      settle();
+      settle(null);
       return store.state;
     },
 
     /** Continue from a saved state. */
     load(state) {
       store.state = state;
-      settle();
+      settle(null);
       return state;
     },
 
@@ -38,37 +41,42 @@ export function createStore(bus, options = {}) {
     },
 
     /**
-     * Apply one player action. Never throws: a fault inside the sim rolls the state back and
-     * comes back as `{ ok: false, error }` like any refused action.
+     * Apply one player action. Never throws: the sim undoes a refused or faulty action itself
+     * and answers `{ ok: false, error }`.
      * @returns {{ ok: boolean, error?: string }}
      */
     dispatch(action) {
-      if (!store.state) return { ok: false, error: 'There is no company to run yet.' };
-      if (action?.type?.startsWith('debug/') && !options.dev) return { ok: false, error: 'Debug actions need ?dev in the address.' };
-      const before = serialize(store.state);
+      const state = store.state;
+      if (!state) return { ok: false, error: 'There is no company to run yet.' };
+      if (action?.type?.startsWith?.('debug/') && !options.dev) return { ok: false, error: 'Debug actions need ?dev in the address.' };
+      const week = state.week;
+      let before = null;
       let result;
       try {
-        result = act(store.state, action, env()) ?? { ok: true };
+        before = serialize(state);
+        result = act(state, action, env()) ?? { ok: true };
       } catch (err) {
+        // The engine catches its own faults; this is the last line of defence.
         console.error(`[game] The action "${action?.type}" failed and was undone`, err);
-        store.state = deserialize(before);
+        if (before) restore(state, before);
         result = { ok: false, error: 'That did not work. Nothing was changed.' };
       }
-      settle();
+      settle(week);
       return result;
     },
 
     /** Advance one week. */
     tick() {
-      if (!store.state) return;
+      const state = store.state;
+      if (!state) return;
+      const week = state.week;
       try {
-        tick(store.state, env());
+        tick(state);
       } catch (err) {
-        // The engine isolates its systems, so this is rare; the week still counts.
+        // The engine isolates its systems, so this is rare; the game carries on.
         console.error('[game] The weekly tick failed', err);
       }
-      settle();
-      bus.emit('tick', store.state);
+      settle(week);
     },
 
     /** Call `fn(state)` after every change. Returns a function that stops it. */
@@ -78,12 +86,35 @@ export function createStore(bus, options = {}) {
     },
   };
 
-  /** Hand out what the sim queued for the interface, then tell everyone the state moved. */
-  function settle() {
-    if (store.state) {
-      for (const item of drainOutbox(store.state)) bus.emit(`out:${item.kind}`, item);
+  /** Put a snapshot back into the same object, so nobody is left holding a stale state. */
+  function restore(state, text) {
+    try {
+      const saved = JSON.parse(text);
+      for (const key of Object.keys(state)) delete state[key];
+      Object.assign(state, saved);
+    } catch (err) {
+      console.error('[game] The state could not be restored', err);
+    }
+  }
+
+  /**
+   * Hand out what the sim queued for the interface, then tell everyone the state moved.
+   * `week` is the week before the change: when weeks went by (a tick, or a trip across the
+   * city inside an action) 'tick' follows 'state'.
+   */
+  function settle(week) {
+    const state = store.state;
+    let items = [];
+    if (state) {
+      try {
+        items = drainOutbox(state) ?? [];
+      } catch (err) {
+        console.error('[game] The outbox could not be read', err);
+      }
     }
     notify();
+    for (const item of items) bus.emit(`out:${item.kind}`, item);
+    if (state && week != null && state.week !== week) bus.emit('tick', state);
   }
 
   function notify() {

@@ -1,4 +1,4 @@
-# Build the client, then run the small Node server that serves it and hosts the rooms.
+# Build the game client, then run the small Node server that serves it and hosts the cities.
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./

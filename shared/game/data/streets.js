@@ -9,7 +9,6 @@ const RENAMES = {
   'California St': 'Golden St',
   'Columbus Ave': 'Founders Ave',
   'Van Ness Ave': 'Venturo Ave',
-  'CoSpace Drive': "Ray's Drive",
   // Streets named after real people take names from the game's cast.
   'Dashiell Hammett St': 'Nova St',
   'Ambrose Bierce St': 'Rivera St',

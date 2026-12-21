@@ -4,12 +4,12 @@ import streets from '../scene/bay/district.json' with { type: 'json' };
 
 export const HOME = [-15, -2.5];
 export const STOPS = [
-  { name: 'Pier 39', at: [-322, 717] },
-  { name: 'Ferry Building', at: [1069, -824] },
-  { name: 'Transamerica Pyramid', at: [192, -731] },
-  { name: 'Washington Square', at: [-350, -31] },
-  { name: 'Lombard switchbacks', at: [-1107, 61], via: [-1252, 38] },
-  { name: 'CoSpace', at: HOME },
+  { name: 'Sea Lion Pier', at: [-322, 717] },
+  { name: 'Ferry Hall', at: [1069, -824] },
+  { name: 'The Spire', at: [192, -731] },
+  { name: "Founders' Green", at: [-350, -31] },
+  { name: 'The Switchbacks', at: [-1107, 61], via: [-1252, 38] },
+  { name: "Uncle Ray's Garage", at: HOME },
 ];
 export const distance = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 export const heading = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]);
@@ -57,7 +57,7 @@ export function makeNetwork() {
     }
   }
   streets.forEach(connect);
-  connect(['CoSpace Drive', 2.56, 0, [HOME, [-22.5, 5], [-24.8, 8.4], [-26.5, 12], [-27, 15]]]);
+  connect(["Ray's Drive", 2.56, 0, [HOME, [-22.5, 5], [-24.8, 8.4], [-26.5, 12], [-27, 15]]]);
 
   // Clip to the connected district. A one-way exit at the edge of the
   // survey must never strand a player without a way back to the house.
