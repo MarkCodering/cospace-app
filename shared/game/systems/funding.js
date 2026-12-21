@@ -1061,6 +1061,17 @@ export function setup(state, stage) {
   }
   c.board.confidence = Math.max(c.board.confidence, TUNING.board.start);
   c.board.coup = null;
+  // A quarter in progress with its marks and a goal (no card: the next quarter asks again), and
+  // the quarters on the books numbered up to it.
+  const q = c.quarter;
+  q.index = Math.floor(state.week / WEEKS_PER_QUARTER);
+  q.start = quarterMarks(state);
+  q.goals = quarterGoals(state);
+  q.goal = q.goals[0] ?? null;
+  q.history.forEach((row, i) => {
+    row.index = q.index - q.history.length + i;
+    row.week = Math.max(0, (row.index + 1) * WEEKS_PER_QUARTER - 1);
+  });
 }
 
 /** Things the HUD should flag. */

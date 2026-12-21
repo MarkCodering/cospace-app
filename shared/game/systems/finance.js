@@ -617,7 +617,9 @@ export const bot = {
     botLease(state, api);
   },
   bootstrap(state, api) {
-    botLease(state, api);
+    // Nobody else's money: move only when the profit pays the new rent twice over.
+    const gate = stageGate(state);
+    if (gate.ready && netPerWeek(state) > gate.rent * 2 && state.company.cash > gate.rent * 12) botLease(state, api);
   },
   /** Answers to this system's modals: `answers[handler](state, modal, policy) → choice id`. */
   answers: {

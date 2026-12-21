@@ -576,7 +576,7 @@ export const bot = {
   /** Sell by hand while it matters, then buy channels the company can afford. */
   spare(state, api) {
     const c = state.company;
-    if (c.product.built && c.stage === 1 && state.founder.energy >= 8) api.act({ type: 'founder/do', what: 'sell' });
+    for (let i = 0; i < 3 && c.product.built && c.stage <= 2 && state.founder.energy >= 28; i++) if (api.go('home', 'founder/sell').ok === false) break;
   },
   competent(state, api) {
     const c = state.company;

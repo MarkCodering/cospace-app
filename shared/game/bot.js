@@ -9,7 +9,7 @@
 //   export const bot = {
 //     competent(state, api) {…}, passive(state, api) {…},      // one step per week, per policy
 //     reckless(state, api) {…},  bootstrap(state, api) {…},
-//     spare(state, api) {…},                                   // every policy, after the others
+//     spare(state, api) {…},                                   // every policy but 'passive', after the others
 //     answers: { 'handler/key': (state, modal, policy) => choiceId },
 //   };
 //
@@ -88,7 +88,8 @@ export function play(state, { weeks = 480, policy = 'competent', env = {} } = {}
   while (state.week - from < weeks) {
     if (state.mode !== 'play') break;
     settle(state, api, run);
-    for (const step of [policy, 'spare']) {
+    // A passive founder only answers what is put in front of them: no `spare` steps.
+    for (const step of policy === 'passive' ? [policy] : [policy, 'spare']) {
       for (const sys of SYSTEMS) {
         if (state.mode !== 'play') break;
         const fn = sys.bot?.[step];

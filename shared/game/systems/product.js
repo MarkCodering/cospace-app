@@ -644,7 +644,7 @@ export const bot = {
   spare(state, api) {
     const p = state.company.product;
     if (!p.built && !p.queue.length) api.act({ type: 'product/startBuild', kind: 'mvp' });
-    if (!p.built && state.founder.energy >= 15) api.act({ type: 'founder/do', what: 'hack' });
+    for (let i = 0; i < 4 && !p.built && p.queue.length && state.founder.energy >= 35; i++) if (api.go('home', 'founder/hack').ok === false) break;
   },
   competent(state, api) {
     const p = state.company.product;

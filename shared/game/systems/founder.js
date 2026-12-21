@@ -452,7 +452,7 @@ export function addAngel(state, spec) {
 // ---------------------------------------------------------------- actions ---
 
 /**
- * Do one of the personal activities of data/lifestyle.js. Shared by `founder/do` and the venue
+ * Do one of the personal activities of data/lifestyle.js. Shared by the venue
  * activities; `prepaid` means the venue screen charges the energy (see venues.js), so it is not
  * checked or spent here.
  */
@@ -587,8 +587,6 @@ function getaway(state, action) {
 }
 
 export const actions = {
-  /** `founder/do { what }`: one of the activity ids of data/lifestyle.js. */
-  'founder/do': (state, action) => doActivity(state, action.what),
   /** `life/buy { id }`: a home, a car or a collection piece, paid from personal cash. */
   'life/buy': buy,
   /** `life/donate { amount, cause? }` */
@@ -739,6 +737,6 @@ export const bot = {
   spare(state, api) {
     const f = state.founder;
     if (unavailable(state)) return;
-    if (f.energy < 20 || f.stress > 70) api.act({ type: 'founder/do', what: f.stress > 70 ? 'gym' : 'sleep' });
+    if (f.energy < 20 || f.stress > 70) api.go('home', f.stress > 70 && f.energy >= 10 ? 'founder/gym' : 'founder/sleep');
   },
 };
