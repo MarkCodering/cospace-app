@@ -19,6 +19,7 @@ import { Rtc } from './rtc.js';
 import { Tv } from './tv.js';
 import { mediaLabel } from '../shared/media.js';
 import * as ui from './ui.js';
+import { initGame } from './game/index.js';
 
 const WALK_SPEED = 2.9;
 const RUN_SPEED = 5.4;
@@ -59,12 +60,26 @@ const { scene, engine, camera } = stage;
 const controls = new Controls(scene, document.getElementById('joystick'));
 const net = new Net();
 let drive;
+let bayWorld;
+/** The game layer (src/game): the company simulation, its interface and the city around the house. */
+let game;
 buildBay(stage, sky)
   .then((bay) => {
     const map = initMap(stage, controls);
     drive = initDrive(stage, controls, house, bay, map);
+    bayWorld = bay;
+    attachCity({ bay, map, drive });
   })
   .catch((err) => console.warn('[cospace] Using fallback landscape', err));
+
+/** Hand the loaded city to the game. Kept apart so a game fault is never reported as a missing city. */
+function attachCity(city) {
+  try {
+    game?.attachCity(city);
+  } catch (err) {
+    console.error('[game] The city layer failed to start', err);
+  }
+}
 
 /** @type {{ id: string, code: string, roomName: string, me: Avatar, peers: Map<string, {avatar: Avatar, name: string, color: string, mic: boolean}>, rtc: Rtc, presenter: {id: string, streamId: string} | null } | null} */
 let room = null;
@@ -175,6 +190,24 @@ ui.tv.init({
   theater: (on) => setTvTheater(on ?? !tvTheater),
   isOn: tvIsOn,
 });
+
+// ---------------------------------------------------------------- game ---
+
+try {
+  game = initGame({ stage, controls, house, monitor, sky, net, ui, tv, getRoom: () => room });
+} catch (err) {
+  console.error('[game] The game layer failed to start', err);
+}
+
+/** Run one of the game's hooks without letting a fault in it stop the house. */
+function gameHook(name, ...args) {
+  try {
+    return game?.[name]?.(...args);
+  } catch (err) {
+    console.error(`[game] ${name} failed`, err);
+    return undefined;
+  }
+}
 
 // --------------------------------------------------------------- lobby ---
 
@@ -308,11 +341,13 @@ net.on('joined', (msg) => {
   params.set('code', room.code);
   history.replaceState(null, '', `?${params}`);
 
+  const city = { id: msg.id, code: msg.code, roomName: msg.roomName, name: msg.you.name, color: msg.you.color, peers: msg.peers, now: msg.now, rejoin };
   if (rejoin) {
     reconnecting = false;
     lastSent = null; // push our position to everyone again
     ui.toast('Back in the room');
     if (hadMic) setMic(true); // a dropped connection should not mute you
+    gameHook('enterCity', city);
     return;
   }
 
@@ -330,6 +365,7 @@ net.on('joined', (msg) => {
     controls.enabled = true;
   });
   watchPerformance();
+  gameHook('enterCity', city);
 });
 
 /** Say whose clock the light in the house follows, when it is not your own. */
@@ -514,6 +550,7 @@ ui.initHud({
     if (!room || !controls.enabled) return;
     const me = room.me;
     if (me.anim === 2) return stand();
+    if (gameHook('interact', me)) return; // a game hotspot (the garage laptop, the bed…) took the key
     const i = nearestSeat();
     if (i < 0) return;
     controls.destination = null;
@@ -576,6 +613,7 @@ scene.onBeforeRenderObservable.add(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
   sky.update(dt);
   monitor.update(dt);
+  gameHook('frame', dt);
   if (!room) return;
   const me = room.me;
 
@@ -669,8 +707,10 @@ scene.onBeforeRenderObservable.add(() => {
 
     if (me.anim === 2) ui.setPrompt('Stand up  ·  E');
     else {
-      const i = controls.enabled ? nearestSeat() : -1;
-      ui.setPrompt(i >= 0 ? `Sit at ${SEATS[i].label}  ·  E` : null);
+      // Game hotspots come before seats: the prompt names whatever E would do.
+      const hint = controls.enabled ? gameHook('prompt', me) : null;
+      const i = !hint && controls.enabled ? nearestSeat() : -1;
+      ui.setPrompt(hint || (i >= 0 ? `Sit at ${SEATS[i].label}  ·  E` : null));
     }
 
     const mine = room.rtc.isSpeaking(room.id);
@@ -710,4 +750,5 @@ function watchPerformance() {
 }
 
 // Handy when poking at the app from the console.
-window.cospace = { stage, house, monitor, sky, tv, get room() { return room; }, get drive() { return drive; } };
+window.cospace = { stage, house, monitor, sky, tv, game, get room() { return room; }, get drive() { return drive; }, get bay() { return bayWorld; } };
+window.rou = game;
