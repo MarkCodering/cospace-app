@@ -1,15 +1,14 @@
 // Creating, saving and loading the simulation state. The state is one plain
 // JSON object (see types.js); a save is exactly its JSON text.
 
-import { SAVE_VERSION, MODES, INDUSTRIES, CREATE, START } from './constants.js';
+import { SAVE_VERSION, MODES, INDUSTRIES, CREATE, START, DEFAULTS, STAGES } from './constants.js';
 import { makeRng, hash } from './rng.js';
-import { happen, emit, isText, round } from './kit.js';
-import { SYSTEMS } from './registry.js';
+import { happen, emit, round, cleanText, own } from './kit.js';
+import { SYSTEMS, hooks } from './registry.js';
 
 export { SAVE_VERSION };
 
 const HEX = /^#[0-9a-f]{6}$/i;
-const DEFAULT_FOUNDER = { name: 'Alex Rivera', color: '#f2a65a' };
 
 /** A uint32 seed from whatever the caller passed (number, numeric string, text, nothing). */
 function toSeed(value, fallback) {
@@ -30,8 +29,8 @@ export function createGame(options = {}) {
   const citySeed = toSeed(options.citySeed, seed);
   const ngPlus = Math.max(0, Math.min(99, Math.trunc(Number(options.ngPlus) || 0)));
   const founder = {
-    name: isText(options.founder?.name, 40) ? options.founder.name.trim() : DEFAULT_FOUNDER.name,
-    color: HEX.test(options.founder?.color ?? '') ? options.founder.color.toLowerCase() : DEFAULT_FOUNDER.color,
+    name: cleanText(options.founder?.name, 40) ?? DEFAULTS.founder.name,
+    color: typeof options.founder?.color === 'string' && HEX.test(options.founder.color) ? options.founder.color.toLowerCase() : DEFAULTS.founder.color,
   };
   /** @type {import('./types.js').GameState} */
   const state = {
@@ -43,7 +42,9 @@ export function createGame(options = {}) {
     mode: 'create',
     ngPlus,
     difficulty: round(1 + 0.25 * ngPlus, 2),
-    sandbox: Boolean(options.sandbox),
+    sandbox: options.sandbox === true,
+    /** The stage a company founded now starts at (1, or more for a founder who has done this before: G.14). */
+    headStart: 1,
     founder: { ...founder }, // the founder system fills in the rest
     company: null,
     economy: null,
@@ -51,15 +52,15 @@ export function createGame(options = {}) {
     conflicts: [],
     investors: {},
     offers: [],
-    events: { pending: [], located: [], seen: {}, cooldowns: {} },
+    events: { pending: [], located: [], seen: {}, cooldowns: {}, lastBlocking: -99 },
     story: null,
     richList: [],
     news: [],
-    location: { at: 'home', visited: { home: true } },
+    location: { at: 'home', visited: { home: true }, debt: 0, last: {} },
     duel: null,
     ending: null,
-    city: { peers: [] },
-    ids: 0,
+    seq: 0,
+    peers: [],
     happenings: [],
     outbox: [],
     log: [],
@@ -77,45 +78,74 @@ export function createGame(options = {}) {
 export function createCompany(state, payload = {}) {
   if (state.mode !== 'create') return { ok: false, error: 'You already have a company.' };
   if (!INDUSTRIES.includes(payload.industry)) return { ok: false, error: 'Pick an industry for your company.' };
-  if (!isText(payload.name, CREATE.nameMax)) return { ok: false, error: `Give your company a name (up to ${CREATE.nameMax} characters).` };
-  if (payload.tagline != null && (typeof payload.tagline !== 'string' || payload.tagline.length > CREATE.taglineMax)) {
+  const name = cleanText(payload.name, CREATE.nameMax + 1);
+  if (!name || [...name].length > CREATE.nameMax) return { ok: false, error: `Give your company a name (up to ${CREATE.nameMax} characters).` };
+  const tagline = payload.tagline == null ? '' : cleanText(payload.tagline, CREATE.taglineMax + 1) ?? '';
+  if (payload.tagline != null && (typeof payload.tagline !== 'string' || [...tagline].length > CREATE.taglineMax)) {
     return { ok: false, error: `Keep the tagline under ${CREATE.taglineMax} characters.` };
   }
-  if (payload.color != null && !HEX.test(payload.color)) return { ok: false, error: 'That is not a colour.' };
+  if (payload.color != null && !(typeof payload.color === 'string' && HEX.test(payload.color))) return { ok: false, error: 'That is not a colour.' };
+  let glyph = [...name][0].toUpperCase();
+  let shape = CREATE.logoShapes[0];
   if (payload.logo != null) {
-    const { glyph, shape } = payload.logo;
-    if (!isText(glyph, 4) || !CREATE.logoShapes.includes(shape)) return { ok: false, error: 'That logo will not print.' };
+    glyph = cleanText(payload.logo?.glyph, 5);
+    shape = payload.logo?.shape;
+    if (!glyph || [...glyph].length > 4 || !CREATE.logoShapes.includes(shape)) return { ok: false, error: 'That logo will not print.' };
+    glyph = glyph.toUpperCase();
   }
   if (payload.stats != null) {
     const error = checkStatSpread(payload.stats);
     if (error) return { ok: false, error };
   }
+  if (payload.founderName != null) {
+    const founderName = cleanText(payload.founderName, 40);
+    if (!founderName) return { ok: false, error: 'Give your founder a name.' };
+    state.founder.name = founderName;
+  }
   for (const sys of SYSTEMS) {
     const refusal = sys.checkCreate?.(state, payload);
     if (refusal) return { ok: false, error: refusal };
   }
+  if (payload.sandbox === true) state.sandbox = true;
 
-  const name = payload.name.trim();
   state.company = {
     name,
     industry: payload.industry,
-    tagline: (payload.tagline ?? '').trim(),
+    tagline,
     color: (payload.color ?? state.founder.color).toLowerCase(),
-    logo: { glyph: (payload.logo?.glyph ?? name[0]).trim().toUpperCase(), shape: payload.logo?.shape ?? CREATE.logoShapes[0] },
+    logo: { glyph, shape },
     foundedWeek: state.week,
     stage: 1,
     round: 'none',
     hq: 'home',
     hqs: ['home'],
     cash: START.companyCash,
-    stats: { weeksAlive: 0, peakValuation: 0, peakMrr: 0, peakCustomers: 0, peakTeam: 0, layoffs: 0, crashes: 0, dealsWon: 0, duels: 0 },
+    /** Lifetime counters and marks shared by all systems (kit.bump, kit.peak, kit.note). */
+    stats: { weeksAlive: 0, peakValuation: 0, peakMrr: 0, peakCustomers: 0, peakTeam: 0, peakNetWorth: 0, layoffs: 0, crashes: 0, dealsWon: 0, duels: 0, stageWeeks: [state.week], gateReached: {}, netWorthAt: [], lastTick: {} },
   };
   for (const sys of SYSTEMS) sys.onCompanyCreated?.(state, payload);
   state.mode = 'play';
-  happen(state, 'company.created', { name, industry: payload.industry });
+  // A founder who has done this before does not start in the garage again (G.14).
+  const headStart = Math.max(1, Math.min(STAGES.length, Math.trunc(Number(state.headStart) || 1)));
+  if (headStart > 1) setupAt(state, headStart, { headStart: true });
+  state.headStart = 1;
+  happen(state, 'company.created', { name, industry: payload.industry, headStart });
   emit(state, { kind: 'world', change: 'company' });
   emit(state, { kind: 'save' });
   return { ok: true };
+}
+
+/**
+ * Make the company look like one at the start of `stage`: every system's `setup(state, stage,
+ * options)` in registry order, once per stage on the way up. Used by a head start (G.14) and by
+ * the debug actions. `options`: `{ headStart?: true, debug?: true }`.
+ */
+export function setupAt(state, stage, options = {}) {
+  const from = state.company.stage;
+  for (let s = Math.min(from + 1, stage); s <= stage; s++) {
+    for (const { fn } of hooks('setup')) fn(state, s, options);
+  }
+  return state.company.stage;
 }
 
 /** The reason a stat spread from the creation form is not acceptable, or null. */
@@ -151,19 +181,29 @@ export function restart(state, kind) {
     sandbox: state.sandbox,
     carry,
   });
-  fresh.city.peers = state.city?.peers ?? [];
+  if (kind === 'again') {
+    // The same city, the same decade: the clock, the economy, the rivals and what investors
+    // think of this founder go on (each system's init reads what it keeps from `carry`).
+    fresh.week = state.week;
+    fresh.headStart = own(carry, 'headStart') ?? 1;
+  }
+  fresh.peers = state.peers ?? [];
   fresh.outbox = state.outbox ?? [];
   for (const key of Object.keys(state)) delete state[key];
   Object.assign(state, fresh);
+  happen(state, 'game.restarted', { kind });
   emit(state, { kind: 'world', change: 'company' });
-  return { ok: true };
+  return { ok: true, kind };
 }
 
 // ------------------------------------------------------------ save / load ---
 
-/** The state as save text. */
+/**
+ * The state as save text. The transient parts (`outbox`, `happenings`, `peers`) are written as
+ * empty lists; nothing else is left out, and the state itself is not touched.
+ */
 export function serialize(state) {
-  return JSON.stringify(state);
+  return JSON.stringify({ ...state, outbox: [], happenings: [], peers: [] });
 }
 
 /** One step per old version: `MIGRATIONS[n]` turns a version-n state into version n + 1. */
@@ -212,9 +252,10 @@ export function deserialize(text) {
   // Transient parts: never trusted from a file, rebuilt as the game runs.
   state.outbox = [];
   state.happenings = [];
-  state.city = { peers: [] };
+  state.peers = [];
   state.log = Array.isArray(state.log) ? state.log : [];
-  state.ids = Number.isInteger(state.ids) ? state.ids : 0;
+  state.seq = Number.isInteger(state.seq) ? state.seq : 0;
+  state.headStart = Number.isInteger(state.headStart) ? state.headStart : 1;
   for (const sys of SYSTEMS) sys.migrate?.(state);
   return state;
 }

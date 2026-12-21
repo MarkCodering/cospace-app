@@ -1,5 +1,6 @@
 // Calendar, stage gates, caps and every fixed id of the simulation. Numbers that
-// tune one system live in that system's TUNING export, not here.
+// tune one system live in that system's TUNING export (or in data/*.js), not
+// here. This file imports nothing.
 
 /** Version of the save format. Bump it and add a migration in state.js when the state shape changes. */
 export const SAVE_VERSION = 1;
@@ -7,7 +8,7 @@ export const SAVE_VERSION = 1;
 // ------------------------------------------------------------ calendar ---
 
 /** Real seconds one game week lasts at 1× speed. */
-export const WEEK_SECONDS = 24;
+export const WEEK_SECONDS = 15;
 export const WEEKS_PER_MONTH = 4;
 export const WEEKS_PER_QUARTER = 12;
 export const WEEKS_PER_YEAR = 48;
@@ -38,33 +39,64 @@ export const CONFLICT_TYPES = ['priceWar', 'talentPoach', 'featureRace', 'prBatt
 export const ENDINGS = ['golden', 'gilded', 'open', 'second', 'walkaway', 'bankrupt', 'ousted'];
 export const ECONOMY_PHASES = ['boom', 'bubble', 'crash', 'recovery'];
 export const ROUNDS = ['none', 'preseed', 'seed', 'A', 'B', 'C', 'growth', 'public'];
+/**
+ * The duel kinds the foundation ships (move deck and presentation). `duel.kinds()` is the live
+ * list: a system adds a kind by exporting `duelKinds = { press: { … } }` (see types.js).
+ */
 export const DUEL_KINDS = ['pitch', 'negotiate', 'recruit', 'court', 'board', 'demo'];
+/** How long a duel runs, by what is at stake (G.7): rounds per length. */
+export const DUEL_LENGTHS = { quick: 3, standard: 4, boss: 6 };
 export const GRADES = ['fail', 'pass', 'strong', 'legendary'];
 export const TRADEOFFS = ['speed', 'balanced', 'quality'];
 export const BUILD_KINDS = ['mvp', 'feature', 'polish', 'bugfix', 'product2'];
-export const LAUNCH_VENUES = ['chirper', 'hackathon', 'keynote'];
-export const NEWS_SOURCES = ['techcrunchy', 'chirper', 'nova', 'system'];
+export const LAUNCH_VENUES = ['social', 'hackathon', 'keynote'];
+/** Where a news item comes from. Display names of the press outlet and the social app are in data/brands.js. */
+export const NEWS_SOURCES = ['press', 'social', 'nova', 'system'];
 export const TONES = ['good', 'bad', 'warn', 'info', 'neutral'];
-export const MODAL_TYPES = ['event', 'story', 'stage', 'board', 'offer', 'ending', 'burnout', 'insolvency', 'result'];
-export const OUTBOX_KINDS = ['toast', 'news', 'modal', 'modalClosed', 'duel', 'sound', 'celebrate', 'world', 'mission', 'save', 'p2p'];
+export const MODAL_TYPES = ['event', 'story', 'stage', 'board', 'offer', 'ending', 'burnout', 'insolvency', 'result', 'quarter'];
+export const OUTBOX_KINDS = ['toast', 'news', 'modal', 'modalClosed', 'duel', 'sound', 'celebrate', 'world', 'mission', 'save'];
+/** Sound cue ids an outbox `sound` item may carry (the audio module decides what each sounds like). */
+export const SOUNDS = [
+  'click', 'open', 'close', 'toast', 'good', 'bad', 'cash-in', 'cash-out', 'week', 'news', 'hire', 'launch',
+  'stage-up', 'duel-hit', 'duel-miss', 'duel-win', 'duel-lose', 'alarm', 'level-up', 'ending',
+];
 export const VENUE_TYPES = [
   'home', 'hq', 'cafe', 'cowork', 'vc', 'angel', 'accelerator', 'bank', 'exchange', 'law', 'corporate',
   'university', 'lab', 'factory', 'datacenter', 'port', 'media', 'arena', 'court', 'cityhall', 'rival',
-  'megacorp', 'landmark', 'shop', 'leisure', 'site',
+  'megacorp', 'landmark', 'shop', 'leisure', 'site', 'convention',
 ];
-/** Where a home activity happens inside the house (E.2). */
-export const HOME_SPOTS = ['desk', 'board', 'bed', 'gym', 'kitchen', 'car', 'door', 'ray', 'sam', 'nova'];
+/**
+ * Where a home activity happens inside the house. Every activity offered at `home` has one.
+ * (`car` and `door` are spots of the client only: they ask for a ride.)
+ */
+export const HOME_SPOTS = ['desk', 'board', 'bed', 'gym', 'kitchen', 'ray', 'sam', 'nova'];
+/** What kind of thing an activity is (the venue screen groups by it; `meet`, `deal` and `recruit` can have a phone-call version). */
+export const ACTIVITY_GROUPS = ['work', 'meet', 'deal', 'recruit', 'rest', 'life', 'company', 'civic', 'story'];
+/** How the founder gets somewhere (`travel/arrive { venue, by }`). `walk` and `return` only lead home. */
+export const TRAVEL_MODES = ['drive', 'auto', 'cab', 'rail', 'skip', 'walk', 'return'];
+/** Phone apps, in the order they unlock (`selectors.appsUnlocked(state)`). */
+export const APPS = ['boardroom', 'missions', 'product', 'money', 'citymap', 'inbox', 'settings', 'team', 'nova', 'life', 'growth', 'rivals', 'news', 'richlist', 'ops', 'corp', 'lab'];
+/** Headline numbers a system can explain with `kit.note` (read back with `selectors.explain`). */
+export const METRICS = ['customers', 'churn', 'pmf', 'valuation', 'morale', 'burn', 'boardConfidence', 'capability', 'alignment', 'hype', 'stress'];
+/** The bot's policies (`bot.play(state, { policy })`). */
+export const POLICIES = ['competent', 'passive', 'reckless', 'bootstrap'];
+/** Quarterly guidance (`board/setGoal { goal, guidance }`). */
+export const GUIDANCE = ['sandbag', 'realistic', 'stretch'];
+/** Facility kinds of the operations system (`ops/open { kind, venue, mode }`). */
+export const FACILITY_KINDS = ['office', 'factory', 'warehouse', 'depot', 'biolab', 'power', 'datacenter', 'popup'];
+export const FACILITY_MODES = ['rent', 'buy'];
 export const LAB_POLICIES = ['audits', 'transparency', 'stagedRelease'];
 export const LAB_FINAL_CHOICES = ['finish', 'pause', 'open', 'walkaway'];
 export const RESCUE_OPTIONS = ['ray', 'bridge', 'personal', 'layoffs', 'sell'];
 export const SCRUTINY_RESPONSES = ['fix', 'fine', 'apologise', 'layLow'];
+/** Culture settings and their options (`team/setCulture`); the first option of each is NOT the default: see team.js. */
 export const CULTURE = {
   remote: ['remote', 'hybrid', 'office'],
   hours: ['chill', 'normal', 'crunch'],
   equity: ['stingy', 'standard', 'generous'],
   mission: ['money', 'product', 'world'],
+  vesting: ['none', 'standard', 'cliff'],
 };
-export const P2P_KINDS = ['invest-offer', 'invest-accept', 'invest-decline'];
 
 /** Scrutiny meter levels: `min` is the lowest meter value (0..100) of the level. */
 export const SCRUTINY_LEVELS = [
@@ -78,12 +110,17 @@ export const SCRUTINY_LEVELS = [
 
 /** Numbers behind the stage gates of B.5. */
 export const GATES = {
-  customers: 100, // stage 2: paying customers
+  customers: 100, // stage 2: paying customers …
+  freeUsers: 1000, // … or active free users (free and freemium pricing)
+  pilots: 5, // … or signed pilots / pre-orders (enterprise and one-time pricing; hardware, bio, climate)
   raised: 2_000_000, // stage 3: total raised …
   mrr: 50_000, // … or monthly recurring revenue
   pmf: 70, // stage 4
-  unicorn: 1_000_000_000, // stage 5: valuation
+  unicorn: 1_000_000_000, // stage 5: valuation …
+  unicornArr: 100_000_000, // … or yearly recurring revenue
   titan: 10_000_000_000, // stage 6: valuation (or an IPO)
+  ipoArr: 150_000_000, // the exchange lists companies with this much yearly revenue …
+  ipoQuarters: 4, // … and this many quarters of history
 };
 
 /**
@@ -93,10 +130,10 @@ export const GATES = {
  */
 export const STAGES = [
   { stage: 1, id: 'garage', name: 'Garage', hq: 'home', capacity: 3, gate: 'Start of the game', unlocks: ['Build an MVP', 'Sell to friends', 'Co-founder Sam'] },
-  { stage: 2, id: 'preseed', name: 'Pre-seed', hq: 'hacker-house', capacity: 8, gate: '100 paying customers', unlocks: ['Angel investors', 'The accelerator', 'First hires'] },
-  { stage: 3, id: 'seed', name: 'Seed', hq: 'the-hive', capacity: 20, gate: 'Raise $2M in total or reach $50K MRR', unlocks: ['Marketing channels', 'Pricing tools', 'Team batches', 'Rivals appear'] },
+  { stage: 2, id: 'preseed', name: 'Pre-seed', hq: 'hacker-house', capacity: 8, gate: '100 paying customers (or 1,000 free users, or 5 signed pilots)', unlocks: ['Angel investors', 'The accelerator', 'First hires'] },
+  { stage: 3, id: 'seed', name: 'Seed', hq: 'standup-works', capacity: 20, gate: 'Raise $2M in total or reach $50K MRR', unlocks: ['Marketing channels', 'Pricing tools', 'Team batches', 'Rivals appear'] },
   { stage: 4, id: 'series', name: 'Series A–C', hq: 'somarket-office', capacity: 120, gate: 'Product-market fit of 70', unlocks: ['Sand Ridge Road VCs', 'Executives', 'A second product'] },
-  { stage: 5, id: 'unicorn', name: 'Unicorn', hq: 'spire-building', capacity: 600, gate: '$1B valuation', unlocks: ['Acquisitions', 'Lobbying', 'Expansion', 'The Unicorn Tower', 'The IPO'] },
+  { stage: 5, id: 'unicorn', name: 'Unicorn', hq: 'spire-building', capacity: 600, gate: '$1B valuation or $100M of yearly revenue', unlocks: ['Acquisitions', 'Lobbying', 'Expansion', 'The Unicorn Tower', 'The IPO'] },
   { stage: 6, id: 'titan', name: 'Titan', hq: 'crestview-campus', capacity: 5000, gate: 'IPO or $10B valuation', unlocks: ['Research labs', 'Megaprojects', 'Big Tech rivalry'] },
   { stage: 7, id: 'singularity', name: 'Singularity contender', hq: 'singularity-site', capacity: null, gate: 'A frontier AI lab, built', unlocks: ['The Race to Singularity'] },
 ];
@@ -104,6 +141,10 @@ export const MAX_STAGE = STAGES.length;
 
 /** The first stage at which a part of the game opens. Read through `selectors.unlocked(state, key)`. */
 export const UNLOCKS = {
+  calls: 3, // phone versions of meet, deal and recruit activities (G.4)
+  delegate: 4, // an executive can take quick and standard duels
+  ops: 2, // facilities
+  corp: 5, // acquisitions, regions, lobbying
   hires: 2,
   angels: 2,
   accelerator: 2,
@@ -147,6 +188,11 @@ export const CAPS = {
   located: 6,
   richList: 12,
   peers: 32,
+  angels: 24,
+  facilities: 16,
+  quarters: 8,
+  timeline: 40,
+  netWorthSamples: 20,
 };
 
 /** Company creation: the stat spread the player hands out before the background bonus. */
@@ -162,8 +208,15 @@ export const CREATE = {
 /** What the founder owns on day one (the concept: "$2,000, a used laptop and a big idea"). */
 export const START = {
   companyCash: 2000,
-  personalCash: 500,
+  personalCash: 2000,
   salary: 0,
+};
+
+/** What the creation form uses when a field is left out (also what `debug/start` founds). */
+export const DEFAULTS = {
+  founder: { name: 'Alex Rivera', color: '#f2a65a' },
+  industry: 'saas',
+  background: 'dropout',
 };
 
 /** Cash a sandbox career starts with and is topped up to every week (E.4). */

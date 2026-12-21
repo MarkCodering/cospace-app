@@ -1,7 +1,10 @@
 // Seeded random numbers. The cursor lives in the state (`state.rng`), so the
 // same seed and the same actions always give the same game, also after a save
 // and load. Every helper takes the state (it uses `state.rng`) or a bare
-// cursor `{ s, n }` (the economy keeps its own, seeded by the city).
+// cursor `{ s, n }`. For randomness that must not depend on what the player did
+// (the city's economy, a venue's weekly mood) use `stream(seed, ...keys)`: a
+// stateless generator that gives the same numbers for the same keys, always.
+// This file imports nothing.
 
 /** @typedef {{ s: number, n: number }} RngCursor `s` is the uint32 state, `n` counts draws. */
 
@@ -21,10 +24,21 @@ export function hash(value) {
   return h >>> 0;
 }
 
+/**
+ * A stateless stream: `const next = stream(citySeed, 'economy', cycleIndex)` returns a function
+ * that gives the same floats in [0, 1) for the same arguments, whatever else has been drawn.
+ * `next` can be passed to every helper below in place of the state (`pick(next, list)`).
+ */
+export function stream(seed, ...keys) {
+  const c = makeRng([seed, ...keys].join('|'));
+  return () => rand(c);
+}
+
 const cursor = (src) => src.rng ?? src;
 
 /** A float in [0, 1). mulberry32. */
 export function rand(src) {
+  if (typeof src === 'function') return src();
   const c = cursor(src);
   c.s = (c.s + 0x6d2b79f5) >>> 0;
   c.n += 1;

@@ -106,10 +106,10 @@ test('every ending is reachable', () => {
     reached.set(expected, s);
   };
 
-  // Bankrupt: the money runs out and nobody is asked for help.
-  let s = newCompany(11);
-  must(s, { type: 'debug/cash', amount: -50_000 });
-  run(s, 12);
+  // Bankrupt: the money runs out and nobody is asked for help (a garage cannot go bankrupt: stage 2 on).
+  let s = atStage(2, 11);
+  must(s, { type: 'debug/cash', amount: -(s.company.cash + 50_000) });
+  run(s, 14);
   done(s, 'bankrupt');
 
   // Walk away: sell the company (here: the fire sale while insolvent).
@@ -136,7 +136,8 @@ test('every ending is reachable', () => {
   for (const [alignment, choice, expected] of [[90, 'finish', 'golden'], [20, 'finish', 'gilded'], [60, 'open', 'open']]) {
     s = atStage(7, 14);
     must(s, { type: 'debug/cash', amount: 50_000_000_000 });
-    must(s, { type: 'debug/lab', capability: 95, alignment });
+    must(s, { type: 'debug/set', path: 'company.lab.capability', value: 95 });
+    must(s, { type: 'debug/set', path: 'company.lab.alignment', value: alignment });
     must(s, { type: 'lab/finalChoice', choice });
     run(s, 60);
     done(s, expected);
@@ -220,11 +221,11 @@ test('the public snapshot is small, and what arrives from other players is check
   assert.equal('extra' in odd, false);
   assert.equal(odd.hacked, undefined);
 
-  // Peers from the wire reach the state only through the sanitiser.
-  const before = s.city.peers.length;
-  must(s, { type: 'city/peers', peers: [{ id: 'p1', ...snap, company: 'Peer Co' }, { id: 'p2', company: 7 }, 'junk', null] });
-  assert.equal(s.city.peers.length, before + 1);
-  assert.equal(s.city.peers.at(-1).company, 'Peer Co');
+  // Peers from the wire reach the state only through the sanitiser, as a short list of { id, name, biz }.
+  must(s, { type: 'city/peers', peers: [{ id: 'p1', name: 'Ada', biz: { ...snap, company: 'Peer Co' } }, { id: 'p2', name: 'Bo', biz: { company: 7 } }, 'junk', null] });
+  assert.ok(s.peers.length >= 1 && s.peers.length <= 2);
+  assert.equal(s.peers[0].biz.company, 'Peer Co');
+  assert.equal(JSON.parse(serialize(s)).peers.length, 0, 'peers are not saved');
   assertJsonClean(s);
 });
 

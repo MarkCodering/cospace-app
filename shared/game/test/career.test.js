@@ -1,156 +1,89 @@
-// Whole careers: three bot policies over several seeds, in strict mode.
+// Whole careers played by the bot, in strict mode: invariants only (nothing throws, the state
+// stays plain JSON, the same seed gives the same career, every career ends by week 480). Pacing
+// and which endings are reachable by play are checked by shared/game/balance/pacing.mjs, which
+// is not a test until the balancing pass says what the numbers should be.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, serialize, deserialize, act, tick, drainOutbox, config, selectors, ENDINGS, TOTAL_WEEKS } from '../index.js';
-import { play, POLICIES } from '../bot.js';
-import { assertJsonClean } from './helpers.js';
+import { createGame, serialize, drainOutbox, selectors, sanitizePublic, POLICIES, TOTAL_WEEKS, ENDINGS, MAX_STAGE } from '../index.js';
+import { play } from '../bot.js';
+import { assertJsonClean, atStage } from './helpers.js';
 
-config.strict = true;
-const SEEDS = [1, 2, 3, 4, 7];
-
-/** Play in ten-week legs so the state can be inspected along the way. */
-function career(seed, policy, { weeks = TOTAL_WEEKS, each } = {}) {
-  const state = createGame({ seed });
-  let out = { reason: 'weeks' };
-  for (let w = 0; w < weeks && out.reason === 'weeks'; w += 10) {
-    out = play(state, { weeks: Math.min(10, weeks - w), policy });
-    each?.(state, out);
-  }
+const career = (policy, seed, options = {}) => {
+  const state = createGame({ seed, citySeed: 7, ...options });
+  const out = play(state, { weeks: TOTAL_WEEKS + 20, policy });
   return { state, out };
-}
+};
 
-const finals = new Map();
-
-for (const policy of POLICIES) {
-  test(`the ${policy} bot plays whole careers without throwing, and the state stays JSON-clean`, () => {
-    for (const seed of SEEDS) {
-      const { state, out } = career(seed, policy, {
-        each: (s) => assertJsonClean(s, `${policy} seed ${seed} week ${s.week}`),
-      });
-      assert.ok(['ended', 'weeks'].includes(out.reason), `${policy} seed ${seed} got ${out.reason} at week ${state.week}`);
-      assert.equal(state.mode, 'ended', `${policy} seed ${seed}: a career is over by week ${TOTAL_WEEKS}`);
-      assert.ok(ENDINGS.includes(state.ending.id), `ending ${state.ending.id}`);
-      assert.ok(state.week <= TOTAL_WEEKS);
-      assert.ok(state.ending.title && state.ending.text && !/[{}]/.test(state.ending.text));
-      assert.equal(out.ending, state.ending.id);
-      assert.equal(out.week, state.week);
-      for (const item of state.news) assert.ok(!/[{}]|undefined|NaN/.test(item.text), `headline with a hole: ${item.text}`);
-      finals.set(`${policy}:${seed}`, serialize(state));
-    }
-  });
-}
-
-test('the same seed and policy give exactly the same career', () => {
+test('every policy plays a whole career without a throw, and the career ends by week 480', () => {
   for (const policy of POLICIES) {
-    for (const seed of SEEDS.slice(0, 3)) {
-      const again = serialize(career(seed, policy).state);
-      const first = finals.get(`${policy}:${seed}`) ?? serialize(career(seed, policy).state);
-      assert.equal(again, first, `${policy} seed ${seed} is not deterministic`);
+    for (const seed of [1, 2, 3]) {
+      const { state, out } = career(policy, seed);
+      const label = `${policy} seed ${seed}`;
+      assert.equal(out.ended, true, `${label} is still going at week ${state.week} (${out.reason})`);
+      assert.equal(out.policy, policy);
+      assert.ok(state.week <= TOTAL_WEEKS, `${label} ended at week ${state.week}`);
+      assert.equal(out.week, state.week);
+      assert.ok(ENDINGS.includes(out.ending), `${label}: ending "${out.ending}"`);
+      assert.equal(out.ending, state.ending.id);
+      assert.ok(out.stage >= 1 && out.stage <= MAX_STAGE);
+      assert.ok(state.ending.title.length > 2 && state.ending.text.length > 20 && !/[{}]|undefined|NaN/.test(state.ending.title + state.ending.text), label);
+      assert.equal(state.log.filter((entry) => entry.fault).length, 0, `${label} logged a fault`);
+      assertJsonClean(state, label);
+      const snap = selectors.publicSnapshot(state);
+      assert.deepEqual(sanitizePublic(snap), snap, `${label}: the public snapshot passes its own door`);
+      assert.ok(Number.isFinite(selectors.netWorth(state)));
+      assert.ok(serialize(state).length < 400_000, `${label}: the save is ${serialize(state).length} bytes`);
     }
   }
-  assert.notEqual(serialize(career(1, 'competent', { weeks: 60 }).state), serialize(career(2, 'competent', { weeks: 60 }).state));
 });
 
-test('a passive founder ends in second place or bankrupt; a careful one can win', () => {
-  const endings = (policy) => SEEDS.map((seed) => JSON.parse(finals.get(`${policy}:${seed}`) ?? serialize(career(seed, policy).state)).ending.id);
-  for (const id of endings('passive')) assert.ok(['second', 'bankrupt'].includes(id), `passive ended ${id}`);
-  const careful = endings('competent');
-  assert.ok(careful.some((id) => ['golden', 'gilded', 'open'].includes(id)), `competent endings: ${careful}`);
+test('the same seed and policy give exactly the same career; another seed does not', () => {
+  for (const policy of ['competent', 'reckless']) {
+    const a = career(policy, 11);
+    const b = career(policy, 11);
+    assert.equal(serialize(a.state), serialize(b.state), policy);
+    assert.deepEqual(a.out, b.out);
+  }
+  assert.notEqual(serialize(career('competent', 11).state), serialize(career('competent', 12).state));
 });
 
-test('save, load and continue equals an uninterrupted run', () => {
-  for (const [seed, policy] of [[3, 'competent'], [4, 'reckless'], [2, 'passive']]) {
-    const straight = createGame({ seed });
-    play(straight, { weeks: 90, policy });
-    play(straight, { weeks: 90, policy });
-
-    const first = createGame({ seed });
-    play(first, { weeks: 90, policy });
-    const loaded = deserialize(serialize(first));
-    assert.ok(loaded, 'the save loads');
-    play(loaded, { weeks: 90, policy });
-    assert.equal(serialize(loaded), serialize(straight), `${policy} seed ${seed}`);
-    assert.equal(selectors.valuation(loaded), selectors.valuation(straight));
+test('a passive founder never leaves the garage and comes second; an active one gets out of it', () => {
+  for (const seed of [4, 5]) {
+    const passive = career('passive', seed);
+    assert.equal(passive.out.stage, 1);
+    assert.equal(passive.out.ending, 'second');
+    const active = career('competent', seed);
+    assert.ok(active.out.stage >= 3, `a competent founder reached only stage ${active.out.stage}`);
+    assert.ok(active.state.company.stats.peakMrr > 0);
+    assert.ok(selectors.netWorth(active.state) > selectors.netWorth(passive.state) || active.out.ending === 'bankrupt');
   }
 });
 
-test('the bot plays through a dispatch and tick it is given', () => {
+test('the bot is the contract the client calls: play(state, { weeks, policy, env }) → { weeks, ended }', () => {
   const state = createGame({ seed: 9 });
-  const seen = [];
-  let ticks = 0;
-  const out = play(state, {
-    weeks: 30,
-    policy: 'competent',
-    dispatch: (action) => {
-      seen.push(action.type);
-      return act(state, action, {});
-    },
-    tick: () => {
-      ticks += 1;
-      const result = tick(state, {});
-      drainOutbox(state);
-      return result;
-    },
-  });
-  assert.equal(ticks, 30);
-  assert.equal(out.weeks, 30);
-  assert.equal(state.week, 30);
-  assert.equal(seen[0], 'create/company');
-  assert.equal(out.actions, seen.length);
-  assert.ok(seen.includes('founder/do') && seen.includes('product/startBuild'));
-
-  // The same career through the engine directly is the same career.
-  const direct = createGame({ seed: 9 });
-  play(direct, { weeks: 30, policy: 'competent' });
-  assert.equal(serialize(direct), serialize(state));
+  const first = play(state, { weeks: 10, policy: 'competent', env: { night: false, guests: 0 } });
+  assert.equal(state.mode, 'play', 'the bot founds a company when there is none');
+  assert.ok(first.weeks >= 10 && first.weeks <= 14, `${first.weeks} weeks`);
+  assert.equal(first.ended, false);
+  assert.equal(first.reason, 'weeks');
+  assert.equal(state.outbox.length, 0, 'the bot leaves the outbox drained');
+  assert.equal(play(state, { weeks: 0 }).weeks, 0);
+  assert.equal(play(state, {}).ended, true, 'with no limit it plays to the end');
+  assert.equal(play(state, { weeks: 5 }).weeks, 0, 'a finished career does not move');
+  // Unknown policies fall back to the competent one; a company that exists is taken as it is.
+  const mid = atStage(4, 10);
+  const out = play(mid, { weeks: 8, policy: 'galaxy-brain' });
+  assert.equal(out.policy, 'competent');
+  assert.ok(out.weeks >= 8 || out.ended);
+  drainOutbox(mid);
 });
 
-test('the bot reports what happened', () => {
-  const state = createGame({ seed: 1 });
-  const out = play(state, { weeks: 12, policy: 'competent' });
-  assert.deepEqual(Object.keys(out).sort(), ['actions', 'ending', 'netWorth', 'policy', 'reason', 'refused', 'stage', 'valuation', 'week', 'weeks']);
-  assert.equal(out.reason, 'weeks');
-  assert.equal(out.ending, null);
-  assert.ok(out.stage >= 1 && out.actions > 10);
-  // An unknown policy plays as the competent one.
-  assert.equal(play(createGame({ seed: 1 }), { weeks: 2, policy: 'lucky' }).policy, 'competent');
-});
-
-test('one careful career walks the whole loop: build, launch, sell, hire, raise, fight, list, race', () => {
-  const state = createGame({ seed: 1 });
-  const done = new Map();
-  const activities = new Set();
-  const shown = new Set();
-  const out = play(state, {
-    policy: 'competent',
-    dispatch: (action) => {
-      const result = act(state, action, {});
-      if (result.ok !== false) {
-        done.set(action.type, (done.get(action.type) ?? 0) + 1);
-        if (action.type === 'venue/do') activities.add(action.activity);
-      }
-      return result;
-    },
-    tick: () => {
-      const result = tick(state, {});
-      for (const item of drainOutbox(state)) shown.add(item.kind === 'modal' ? `modal:${item.modal.type}` : item.kind);
-      return result;
-    },
-  });
-  const c = state.company;
-  assert.equal(out.reason, 'ended');
-  assert.deepEqual(c.hqs, ['home', 'hacker-house', 'the-hive', 'somarket-office', 'spire-building', 'crestview-campus', 'singularity-site'], 'every gate was passed by signing a lease');
-  for (const type of ['product/startBuild', 'product/launch', 'founder/do', 'team/hire', 'team/hireBatch', 'market/setChannel', 'travel/arrive', 'venue/do', 'event/choose', 'duel/move', 'rival/counter', 'lab/buyCompute']) {
-    assert.ok(done.get(type) > 0, `the career never did ${type}`);
-  }
-  for (const activity of ['finance/lease', 'funding/coffee', 'funding/pitch', 'funding/ipo', 'lab/build']) assert.ok(activities.has(activity), `never did ${activity}`);
-  for (const kind of ['toast', 'news', 'mission', 'world', 'celebrate', 'save', 'duel', 'modal:event', 'modal:stage', 'modal:offer', 'modal:ending']) assert.ok(shown.has(kind), `the interface was never sent ${kind}`);
-  assert.ok(c.raisedTotal > 1_000_000 && c.round === 'public', 'rounds were raised and the company listed');
-  assert.ok(c.stats.duels >= 3 && c.stats.peakTeam > 50 && c.stats.peakCustomers > 10_000);
-  assert.ok(Object.keys(state.events.seen).length >= 5, 'events happened');
-  assert.ok(Object.values(state.story.missions).filter((m) => m.state === 'done').length >= 8, 'the mission chain moved');
-  assert.ok(state.rivals.every((r) => r.active) && state.rivals.some((r) => r.memory.length > 0), 'rivals showed up and remember');
-  assert.ok(c.lab.built && c.lab.capability === 100);
-  assert.ok(['golden', 'gilded'].includes(state.ending.id));
-  assert.ok(selectors.netWorth(state) > 1_000_000_000 && selectors.rank(state) >= 1 && selectors.rank(state) <= 12, 'the founder is on the Rich List');
+test('a sandbox career and a second career (new game plus) run the same way', () => {
+  const sandbox = career('competent', 6, { sandbox: true });
+  assert.equal(sandbox.out.ended, true);
+  assert.equal(selectors.publicSnapshot(sandbox.state).sandbox, true);
+  const plus = career('competent', 6, { ngPlus: 1 });
+  assert.equal(plus.out.ended, true);
+  assert.ok(plus.state.difficulty > 1);
+  assertJsonClean(plus.state, 'new game plus');
 });

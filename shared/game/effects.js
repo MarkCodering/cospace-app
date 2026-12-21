@@ -5,12 +5,21 @@
 //
 // Events, missions, moral choices and activities are written in it. Every
 // effect goes through the owning system's mutator, so nothing here writes
-// into a system's slice by hand. The full list of forms is in types.js
-// (Effect, Condition) and in the two tables below.
+// into a system's slice by hand.
+//
+// The language is open: the basic keys are in the two tables below, and any
+// system adds its own with
+//   export const effects = { key: (state, value, effect) => void };
+//   export const conditions = { key: (state, value) => boolean };
+// (collected by the registry; the same key twice throws at first use). An
+// unknown key throws under `config.strict` and is logged and skipped
+// otherwise. Effects never fail and never check affordability: callers gate
+// with check() or canAfford() first. Without a company, effects that need one
+// are skipped.
 
 import { ROUNDS, STATS, REP_TRACKS } from './constants.js';
-import { chance } from './kit.js';
-import { toast, happen as announce } from './kit.js';
+import { chance, toast, happen as announce, config, log, own } from './kit.js';
+import { table } from './registry.js';
 import * as finance from './systems/finance.js';
 import * as founder from './systems/founder.js';
 import * as scrutiny from './systems/scrutiny.js';
@@ -30,7 +39,7 @@ import * as economy from './systems/economy.js';
 /**
  * One function per effect key. `value` is what the key holds; `effect` is the whole effect
  * object (for keys that take a companion field, like `scrutiny` + `cause`).
- * @type {Object<string, (state: object, value: any, effect: object, env: object) => void>}
+ * @type {Object<string, (state: object, value: any, effect: object) => void>}
  */
 export const EFFECTS = {
   /** `{ cash: n }` company cash, dollars (negative: paid even when it overdraws). */
@@ -41,17 +50,17 @@ export const EFFECTS = {
   personalCash: (state, n) => (n >= 0 ? founder.earnPersonal(state, n, 'event') : founder.spendPersonal(state, Math.min(-n, state.founder.cash))),
   /** `{ rep: { industry?: d, employer?: d, public?: d } }` */
   rep: (state, tracks) => {
-    for (const track of REP_TRACKS) if (tracks[track]) scrutiny.changeRep(state, track, tracks[track]);
+    for (const track of REP_TRACKS) if (own(tracks, track)) scrutiny.changeRep(state, track, tracks[track]);
   },
   /** `{ scrutiny: n, cause?: 'fakeMetrics' }` */
   scrutiny: (state, n, effect) => scrutiny.addScrutiny(state, n, effect.cause),
   /** `{ stat: { grit: 1 } }` whole levels. */
   stat: (state, stats) => {
-    for (const s of STATS) if (stats[s]) founder.changeStat(state, s, stats[s]);
+    for (const s of STATS) if (own(stats, s)) founder.changeStat(state, s, stats[s]);
   },
   /** `{ xp: { charisma: 6 } }` */
   xp: (state, stats) => {
-    for (const s of STATS) if (stats[s]) founder.gainXp(state, s, stats[s]);
+    for (const s of STATS) if (own(stats, s)) founder.gainXp(state, s, stats[s]);
   },
   /** `{ energy: n }` (negative: spent, never below zero). */
   energy: (state, n) => (n >= 0 ? founder.restoreEnergy(state, n) : founder.spendEnergy(state, Math.min(-n, state.founder.energy))),
@@ -124,37 +133,61 @@ export const EFFECTS = {
   /** `{ happen: ['domain.verb', data] }` */
   happen: (state, v) => announce(state, v[0], v[1] ?? {}),
   /** `{ chance: 0.5, then: [...], else: [...] }` a seeded coin. */
-  chance: (state, p, effect, env) => applyEffects(state, chance(state, p) ? effect.then : effect.else, env),
+  chance: (state, p, effect) => applyEffects(state, chance(state, p) ? effect.then : effect.else),
   /** `{ if: condition, then: [...], else: [...] }` */
-  if: (state, condition, effect, env) => applyEffects(state, check(state, condition, env) ? effect.then : effect.else, env),
+  if: (state, condition, effect) => applyEffects(state, check(state, condition) ? effect.then : effect.else),
 };
 
 /** Keys that only accompany another key in the same effect object. */
 const COMPANIONS = new Set(['cause', 'then', 'else', 'tone']);
 
+/** Basic effects that work without a company (everything else is skipped when there is none). */
+const FOUNDER_ONLY = new Set(['personalCash', 'stat', 'xp', 'energy', 'stress', 'relationship', 'flag', 'unflag', 'choice', 'warmth', 'angel', 'news', 'toast', 'happen', 'chance', 'if']);
+
+/** Every effect key there is: `{ key: { value: fn, owner } }` as a Map (the basic ones plus every system's `effects`). */
+export function effectTable() {
+  return table('effects', EFFECTS, 'effects.js');
+}
+
+/** Every condition key there is (the basic ones plus every system's `conditions`). */
+export function conditionTable() {
+  return table('conditions', CONDITIONS, 'effects.js');
+}
+
+function unknown(state, what, key) {
+  const message = `Unknown ${what} "${key}"`;
+  if (config.strict) throw new Error(message);
+  log(state, { week: state.week, system: 'effects', phase: what, error: message });
+}
+
 /**
  * Apply a list of effects in order.
  * @param {import('./types.js').GameState} state
  * @param {import('./types.js').Effect[] | import('./types.js').Effect | null | undefined} effects
- * @param {import('./types.js').Env} [env]
- * @throws {Error} on an unknown effect key (content mistakes should be loud)
+ * @throws {Error} on an unknown effect key, when `config.strict` (otherwise it is logged and skipped)
  */
-export function applyEffects(state, effects, env = {}) {
+export function applyEffects(state, effects) {
   if (!effects) return;
   const list = Array.isArray(effects) ? effects : [effects];
+  const known = effectTable();
   for (const effect of list) {
     if (typeof effect === 'function') {
-      effect(state, env);
+      effect(state);
       continue;
     }
+    if (!effect || typeof effect !== 'object') continue;
     // `chance` and `if` own their `then` / `else`; run only them.
-    const keys = 'chance' in effect ? ['chance'] : 'if' in effect ? ['if'] : Object.keys(effect);
+    const keys = own(effect, 'chance') !== undefined ? ['chance'] : own(effect, 'if') !== undefined ? ['if'] : Object.keys(effect);
     for (const key of keys) {
       if (COMPANIONS.has(key)) continue;
-      const fn = EFFECTS[key];
-      if (!fn) throw new Error(`Unknown effect "${key}"`);
+      const entry = known.get(key);
+      if (!entry) {
+        unknown(state, 'effect', key);
+        continue;
+      }
       if (state.mode === 'ended' && key !== 'toast' && key !== 'news') return; // nothing more happens after the ending
-      fn(state, effect[key], effect, env);
+      if (!state.company && !FOUNDER_ONLY.has(key)) continue;
+      entry.value(state, effect[key], effect);
     }
   }
 }
@@ -178,8 +211,8 @@ export function compare(value, rule) {
 export function readPath(state, path) {
   let at = state;
   for (const key of String(path).split('.')) {
-    if (at == null) return undefined;
-    at = at[key];
+    if (at == null || typeof at !== 'object') return typeof at === 'string' && key === 'length' ? at.length : undefined;
+    at = Array.isArray(at) && key === 'length' ? at.length : Object.hasOwn(at, key) ? at[key] : undefined;
   }
   return at;
 }
@@ -235,10 +268,10 @@ export const CONDITIONS = {
   /** `{ flag: 'soldData' }` a founder flag. */
   flag: (state, rule) => founder.hasFlag(state, rule),
   /** `{ has: 'product' }` (or a list: all of them): product, launched, public, lab, duel, gateReady, sam, nova, investors, conflict. */
-  has: (state, rule) => [].concat(rule).every((key) => HAS[key]?.(state) ?? false),
+  has: (state, rule) => [].concat(rule).every((key) => own(HAS, key)?.(state) ?? false),
   /** `{ at: 'home' }` or a list of venue ids: where the founder is. */
   at: (state, rule) => [].concat(rule).includes(state.location?.at),
-  /** `{ night: true }` from the environment. */
+  /** `{ night: true }` from the environment: only meaningful where an `env` is passed (activities' `where` and `describe`); false elsewhere. */
   night: (state, rule, env) => Boolean(env?.night) === Boolean(rule),
   /** `{ rival: 'chase' }` that rival is in the market; `{ rival: { id, relation: { gte: 30 } } }`. */
   rival: (state, rule) => {
@@ -248,11 +281,11 @@ export const CONDITIONS = {
   },
   /** `{ mission: 'mvp' }` that mission is done; `{ mission: { id, state: 'active' } }`. */
   mission: (state, rule) => {
-    const m = state.story?.missions?.[typeof rule === 'string' ? rule : rule.id];
+    const m = own(state.story?.missions, typeof rule === 'string' ? rule : rule.id);
     return (m?.state ?? 'locked') === (typeof rule === 'string' ? 'done' : rule.state ?? 'done');
   },
   /** `{ choice: { fakeMetrics: 'inflate' } }` story choices made. */
-  choice: (state, rule) => Object.entries(rule).every(([choiceId, option]) => state.story?.choices?.[choiceId] === option),
+  choice: (state, rule) => Object.entries(rule).every(([choiceId, option]) => own(state.story?.choices, choiceId) === option),
   /** `{ all: [...] }` */
   all: (state, rules, env) => rules.every((rule) => check(state, rule, env)),
   /** `{ any: [...] }` */
@@ -267,17 +300,20 @@ const COMPARATORS = new Set(['gte', 'gt', 'lte', 'lt', 'eq', 'ne']);
  * Does a condition hold? `{}`, `null` and `undefined` are always true. Several keys in one
  * object must all hold. `{ path: 'company.market.customers', gte: 100 }` reads any number (or
  * list length) from the state. A plain function `(state, env) => boolean` also works (data
- * files may hold functions; the state may not).
+ * files may hold functions; the state may not). Pure: never changes the state.
  *
  * @param {import('./types.js').GameState} state
  * @param {import('./types.js').Condition} condition
- * @param {import('./types.js').Env} [env]
- * @throws {Error} on an unknown condition key
+ * @param {import('./types.js').Env} [env] only where the caller has one (activities); `{ night }` is false without it
+ * @throws {Error} on an unknown condition key, when `config.strict` (otherwise the condition is false)
  */
 export function check(state, condition, env = {}) {
   if (condition == null) return true;
   if (typeof condition === 'function') return Boolean(condition(state, env));
   if (typeof condition === 'boolean') return condition;
+  if (typeof condition !== 'object') return false;
+  const known = conditionTable();
+  const hasPath = own(condition, 'path') !== undefined;
   for (const key of Object.keys(condition)) {
     if (key === 'path') {
       const rule = Object.fromEntries(Object.entries(condition).filter(([k]) => COMPARATORS.has(k)));
@@ -285,10 +321,13 @@ export function check(state, condition, env = {}) {
       if (!(Object.keys(rule).length ? compare(value ?? null, rule) : Boolean(value))) return false;
       continue;
     }
-    if (COMPARATORS.has(key) && 'path' in condition) continue;
-    const fn = CONDITIONS[key];
-    if (!fn) throw new Error(`Unknown condition "${key}"`);
-    if (!fn(state, condition[key], env)) return false;
+    if (COMPARATORS.has(key) && hasPath) continue;
+    const entry = known.get(key);
+    if (!entry) {
+      if (config.strict) throw new Error(`Unknown condition "${key}"`);
+      return false;
+    }
+    if (!entry.value(state, condition[key], env)) return false;
   }
   return true;
 }

@@ -29,9 +29,9 @@ export const ENDINGS = [
     text: 'The board voted. {company} goes on without {founder}. You keep your shares, your stats and a very clear idea of what to put in the next term sheet.' },
 ];
 
-const BY_ID = Object.fromEntries(ENDINGS.map((e) => [e.id, e]));
+const BY_ID = new Map(ENDINGS.map((e) => [e.id, e]));
 
 /** The definition of an ending (undefined for an unknown id). */
 export function endingDef(id) {
-  return BY_ID[id];
+  return BY_ID.get(id);
 }

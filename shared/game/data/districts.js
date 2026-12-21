@@ -13,12 +13,16 @@
  * @property {string} blurb flavour text
  * @property {string} color accent colour for the map
  * @property {(p: [number, number]) => boolean} test the A.2 region rule
+ * @property {[number, number, number]} segments who lives and works here: weights for an industry's first, second and third customer segment (they add up to 1)
+ * @property {Object<string, number>} talent how easy each role is to hire here, by role (1 = average; see ROLES)
+ * @property {number} investorDensity 0..1: how likely a meeting here is with money
  */
 
 /** In the order the rule is tested: the first district whose `test` matches wins. @type {District[]} */
 export const DISTRICTS = [
   {
     id: 'crestview',
+    segments: [0.15, 0.3, 0.55], talent: { eng: 1.3, design: 1.1, sales: 1, marketing: 0.9, ops: 1, research: 1.2 }, investorDensity: 0.3,
     name: 'Crestview Campus Zone',
     short: 'Crestview',
     rentLevel: 'very high',
@@ -31,6 +35,7 @@ export const DISTRICTS = [
   },
   {
     id: 'oakline',
+    segments: [0.3, 0.45, 0.25], talent: { eng: 0.9, design: 0.7, sales: 0.8, marketing: 0.7, ops: 1.5, research: 0.9 }, investorDensity: 0.1,
     name: 'Oakline Docks & East Bay',
     short: 'Oakline',
     rentLevel: 'medium',
@@ -43,6 +48,7 @@ export const DISTRICTS = [
   },
   {
     id: 'paloverde',
+    segments: [0.45, 0.3, 0.25], talent: { eng: 1.2, design: 0.9, sales: 0.7, marketing: 0.8, ops: 0.7, research: 1.6 }, investorDensity: 0.55,
     name: 'Palo Verde',
     short: 'Palo Verde',
     rentLevel: 'high',
@@ -55,6 +61,7 @@ export const DISTRICTS = [
   },
   {
     id: 'sandridge',
+    segments: [0.1, 0.35, 0.55], talent: { eng: 0.7, design: 0.7, sales: 1.1, marketing: 0.9, ops: 0.8, research: 0.8 }, investorDensity: 1,
     name: 'Sand Ridge Road',
     short: 'Sand Ridge',
     rentLevel: 'high',
@@ -67,6 +74,7 @@ export const DISTRICTS = [
   },
   {
     id: 'somarket',
+    segments: [0.25, 0.4, 0.35], talent: { eng: 1.2, design: 1.3, sales: 1.2, marketing: 1.3, ops: 1, research: 0.9 }, investorDensity: 0.6,
     name: 'SoMarket',
     short: 'SoMarket',
     rentLevel: 'medium-high',
@@ -79,6 +87,7 @@ export const DISTRICTS = [
   },
   {
     id: 'spire',
+    segments: [0.1, 0.3, 0.6], talent: { eng: 0.9, design: 0.9, sales: 1.5, marketing: 1.2, ops: 1.1, research: 0.7 }, investorDensity: 0.7,
     name: 'Spire District',
     short: 'Spire',
     rentLevel: 'very high',
@@ -91,6 +100,7 @@ export const DISTRICTS = [
   },
   {
     id: 'mission',
+    segments: [0.5, 0.3, 0.2], talent: { eng: 1.1, design: 1.2, sales: 0.9, marketing: 1.1, ops: 0.9, research: 0.8 }, investorDensity: 0.35,
     name: 'Mission Row',
     short: 'Mission Row',
     rentLevel: 'low',
@@ -103,6 +113,7 @@ export const DISTRICTS = [
   },
   {
     id: 'garage',
+    segments: [0.55, 0.3, 0.15], talent: { eng: 0.9, design: 0.8, sales: 0.8, marketing: 0.8, ops: 1, research: 0.7 }, investorDensity: 0.05,
     name: 'The Garage Belt',
     short: 'Garage Belt',
     rentLevel: 'very low',
@@ -115,11 +126,11 @@ export const DISTRICTS = [
   },
 ];
 
-const BY_ID = Object.fromEntries(DISTRICTS.map((d) => [d.id, d]));
+const BY_ID = new Map(DISTRICTS.map((d) => [d.id, d]));
 
 /** The district with this id (undefined for an unknown id). */
 export function district(id) {
-  return BY_ID[id];
+  return BY_ID.get(id);
 }
 
 /** The id of the district that holds the point `[x, y]` (metres east/north of the house). */

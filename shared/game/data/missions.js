@@ -83,7 +83,7 @@ export const MISSIONS = [
     brief: '"Raise two million or show me fifty thousand a month. Then we can talk properly."',
     objectives: [
       { id: 'gate', text: 'Raise $2M in total or reach $50K MRR', check: { any: [{ path: 'company.raisedTotal', gte: 2000000 }, { mrr: { gte: 50000 } }] } },
-      { id: 'lease', text: 'Take desks at The Hive', check: { stage: { gte: 3 } }, venue: 'the-hive' },
+      { id: 'lease', text: 'Take desks at Standup Works', check: { stage: { gte: 3 } }, venue: 'standup-works' },
     ],
     reward: [{ xp: { vision: 12 } }, { investor: { id: 'hale', by: 10 } }] },
   { id: 'demo-day', act: 2, title: 'The Demo Day Heist', giver: 'sam', after: ['seed'],
@@ -158,11 +158,11 @@ export const MISSIONS = [
     reward: [{ warmth: 5 }] },
 ];
 
-const BY_ID = Object.fromEntries(MISSIONS.map((m) => [m.id, m]));
+const BY_ID = new Map(MISSIONS.map((m) => [m.id, m]));
 
 /** The definition of a mission (undefined for an unknown id). */
 export function missionDef(id) {
-  return BY_ID[id];
+  return BY_ID.get(id);
 }
 
 /**
