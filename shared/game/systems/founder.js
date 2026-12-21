@@ -661,6 +661,7 @@ export const venueActivities = [
       cost: { energy: 0, cash: 0 },
       enabled: true,
       tone: 'neutral',
+      needsOption: true,
       options: shopItems[venue.id].filter((item) => item.id !== 'ownbrand' || state.company?.industry === 'hardware').map((item) => {
         const owned = state.founder.home === item.id || state.founder.car === item.id || state.founder.assets.some((a) => a.id === item.id);
         const afford = state.founder.cash >= item.price;

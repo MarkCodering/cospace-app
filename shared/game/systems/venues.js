@@ -90,7 +90,9 @@ function view(state, activity, v, env, phone) {
 /**
  * What can be done at a venue right now, in registry order. Each entry (ActivityView):
  * `{ id, venue, group, spot?, label, hint, cost: { energy, cash, personal }, enabled, reason?,
- * tone, badge?, options?, gain?, pushThrough?, call? }`. A venue that only opens at night lists
+ * tone, badge?, options?, needsOption?, gain?, pushThrough?, call? }`. An activity with `options`
+ * either has a default (the first enabled one) or says `needsOption: true`: `venue/do` is then
+ * refused without `payload.option`. A venue that only opens at night lists
  * its activities disabled during the day. Pure: nothing shown here is rolled here.
  *
  * @param {import('../types.js').GameState} state
@@ -165,6 +167,7 @@ function run(state, action, env, phone) {
     const option = shown.options.find((o) => o.id === payload.option);
     if (payload.option != null && !option) return fail('That is not one of the options.');
     if (option && option.enabled === false) return fail(option.reason ?? 'That option is not available.');
+    if (!option && shown.needsOption) return fail('Pick one of the options first.');
   }
   const result = activity.run(state, v, payload, phone ? { ...env, call: true } : env) ?? { ok: true };
   if (result.ok === false) return result;

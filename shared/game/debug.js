@@ -75,8 +75,9 @@ function setStage(state, action) {
 }
 
 function cash(state, action) {
-  const amount = Math.round(clamp(num(action.amount, NaN), -TUNING.maxCash, TUNING.maxCash));
-  if (!Number.isFinite(amount) || !amount) return fail('How much?');
+  const asked = num(action.amount, NaN);
+  if (!Number.isFinite(asked) || !asked) return fail('How much?');
+  const amount = Math.round(clamp(asked, -TUNING.maxCash, TUNING.maxCash));
   if (action.personal) {
     state.founder.cash = Math.max(0, Math.round(state.founder.cash + amount));
     return ok({ personal: state.founder.cash });
@@ -91,9 +92,10 @@ function setPath(state, action) {
   if (typeof action.path !== 'string' || !action.path) return fail('Give a path like "company.cash".');
   const keys = action.path.split('.');
   if (keys.some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype' || k === '')) return fail('Not that path.');
+  if (action.value === undefined || (typeof action.value === 'number' && !Number.isFinite(action.value))) return fail('Give a value (plain data, finite numbers).');
   let value;
   try {
-    value = action.value === undefined ? null : JSON.parse(JSON.stringify(action.value));
+    value = JSON.parse(JSON.stringify(action.value));
   } catch {
     return fail('The value must be plain data.');
   }

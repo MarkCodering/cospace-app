@@ -161,11 +161,15 @@ function bookkeeping(state) {
   if (state.company) {
     const you = state.richList.find((row) => row.kind === 'you');
     if (you) peak(state, 'peakNetWorth', you.netWorth);
-    // A net-worth sample every half year, for the charts and the public snapshot.
+    // A net-worth sample every 24 weeks, for the charts and the public snapshot: plain dollars,
+    // sample i taken at week 24 × (i + 1) of the career (a company founded later fills the
+    // earlier samples with its first one).
     const stats = state.company.stats;
-    if (you && state.week % NET_WORTH_EVERY === 0 && stats.netWorthAt.at(-1)?.week !== state.week) {
-      stats.netWorthAt.push({ week: state.week, netWorth: Math.round(you.netWorth) });
-      capEnd(stats.netWorthAt, CAPS.netWorthSamples);
+    const at = state.week / NET_WORTH_EVERY - 1;
+    if (you && Number.isInteger(at) && at >= 0 && at < CAPS.netWorthSamples) {
+      const sample = Math.round(you.netWorth);
+      while (stats.netWorthAt.length < at) stats.netWorthAt.push(sample);
+      stats.netWorthAt[at] = sample;
     }
   }
   if (state.mode === 'play' && state.week % SAVE_EVERY_WEEKS === 0) emit(state, { kind: 'save' });
@@ -379,7 +383,8 @@ function duelMoveAction(state, action) {
  * a skipped ride or the train, a fare from personal cash. Owed whole weeks tick right here.
  */
 function travelAction(state, action) {
-  const v = typeof action.venue === 'string' ? venueDef(action.venue) : null;
+  if (typeof action.venue !== 'string') return fail('Say where to go: travel/arrive needs a venue id.');
+  const v = venueDef(action.venue);
   if (!v) return fail('There is no such place in San Venturo Bay.');
   const by = action.by ?? 'drive';
   if (!TRAVEL_MODES.includes(by)) return fail('That is not a way to get around.');

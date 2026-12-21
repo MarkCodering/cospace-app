@@ -246,6 +246,7 @@ export const venueActivities = [
         cost: { energy: 5, cash: 0 },
         enabled: any,
         reason: any ? undefined : options[0]?.reason ?? 'You have nothing to patent yet.',
+        needsOption: true,
         options,
       };
     },

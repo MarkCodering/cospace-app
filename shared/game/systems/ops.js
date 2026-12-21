@@ -244,6 +244,7 @@ export const venueActivities = [
         cost: { energy: 0, cash: 0 },
         enabled: any,
         reason: any ? undefined : options[0]?.reason ?? 'Nothing to open here.',
+        needsOption: true,
         options,
       };
     },
