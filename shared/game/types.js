@@ -1,7 +1,14 @@
 // The shapes of the simulation, as JSDoc typedefs. Nothing here runs: the file
 // exists so that editors, builders and reviewers have one place that says what
 // the state, the actions and the module contract look like. It is kept exactly
-// in step with the code (the tests check the lists that can be checked).
+// in step with the code: test/types.test.js compares every state slice, the
+// action list and the outbox kinds with what is written here.
+//
+// This file is frozen for the system builders. A system that adds a field to
+// a slice it owns, or an action, documents it in its own file and the same
+// test reads it there:
+//   /** @typedef {{ streak: number, lastWin?: number }} MarketStateExtra */
+//   /** `market/boost { channel }`: what it does → `{ result fields }`. */   (above the entry in `actions`)
 //
 // The state is ONE plain object: numbers, strings, booleans, null, arrays and
 // plain objects only. No undefined, NaN, Infinity or -0, no Map, Set, Date,
@@ -539,7 +546,7 @@ export {};
  *   | { type: 'duel/abandon' }                                                      // → { grade: 'fail' }
  *   | { type: 'duel/delegate' }                                                     // let the executive named in the duel finish it
  *   | { type: 'travel/arrive', venue: VenueId, by?: TravelMode }                    // → { at, from, by, first, weeks, fare }
- *   | { type: 'city/peers', peers: { id: string, name: string, biz: object }[] }    // always allowed → { peers, dropped }
+ *   | { type: 'city/peers', peers: { id: string, name: string, biz: object }[] }    // always allowed → { kept, dropped }
  *   | { type: 'game/newGamePlus' } | { type: 'game/foundAgain' } | { type: 'game/epilogue' }   // only in mode 'ended'
  *   | { type: 'venue/do', venue: VenueId, activity: string, payload?: { option?: string } }    // → { activity, venue, …the activity's own }
  *   | { type: 'venue/call', venue: VenueId, activity: string, payload?: { option?: string } }  // by phone (stage 3+, visited venues)

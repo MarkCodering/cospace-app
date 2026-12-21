@@ -1024,7 +1024,9 @@ export const happenings = ['investor.met', 'pitch.won', 'pitch.lost', 'offer.mad
 
 /** `{ coup: 'reason' }` calls a board vote; `{ sharePrice: -0.2 }` moves a listed company's price by that fraction. */
 export const effects = {
+  /** `{ coup: 'reason' }` the board calls a vote on the founder (see `startCoup`). */
   coup: (state, reason) => startCoup(state, typeof reason === 'string' ? reason : 'story'),
+  /** `{ sharePrice: pct, cause?: 'news' }` move a listed company's share price by a fraction (−0.2 = −20%); nothing while private. */
   sharePrice: (state, pct, effect) => shockSharePrice(state, pct, effect.cause ?? 'news'),
 };
 

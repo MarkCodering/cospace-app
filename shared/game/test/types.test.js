@@ -2,10 +2,15 @@
 // It reads the typedefs as text, plays a number of careers and compares the keys (and, roughly,
 // the kinds of value) of every state slice with its typedef. A field added to the state without
 // a line in types.js fails here, and so does a typedef line the code never fills in.
+//
+// types.js is frozen. A system that adds a field to a slice it owns, or an action, documents it
+// in its own file instead, and this test reads that too:
+//   /** @typedef {{ streak: number, lastWin?: number }} MarketStateExtra */     (fields added to MarketState)
+//   /** `market/boost { channel }`: … */  above the entry in the system's `actions` table
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { createGame, act, actionTypes, systems, selectors, OUTBOX_KINDS } from '../index.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { createGame, act, actionTypes, systems, selectors, registry, OUTBOX_KINDS } from '../index.js';
 import { play } from '../bot.js';
 import { atStage, must } from './helpers.js';
 
@@ -74,6 +79,25 @@ function readTypedefs(text) {
 }
 
 const { defs, types } = readTypedefs(source);
+
+/** The other source files of the simulation (not the tests): name → text. */
+const root = new URL('../', import.meta.url);
+const files = Object.fromEntries(
+  [...readdirSync(root).filter((f) => f.endsWith('.js') && f !== 'types.js'), ...readdirSync(new URL('systems/', root)).map((f) => `systems/${f}`)]
+    .map((f) => [f, readFileSync(new URL(f, root), 'utf8')]),
+);
+// `<Name>Extra` typedefs in a system's own file add fields to `<Name>`.
+for (const [file, text] of Object.entries(files)) {
+  const extra = readTypedefs(text);
+  for (const [name, keys] of Object.entries(extra.defs)) {
+    if (!name.endsWith('Extra')) continue;
+    const base = name.slice(0, -'Extra'.length);
+    assert.ok(defs[base], `${file}: ${name} extends a typedef that types.js does not have`);
+    for (const key of Object.keys(keys)) assert.ok(!(key in defs[base]), `${file}: ${name}.${key} is already in types.js`);
+    Object.assign(defs[base], keys);
+    Object.assign((types[base] ??= {}), extra.types[name] ?? {});
+  }
+}
 
 /** Where each typedef lives in the state. */
 const WHERE = [
@@ -214,7 +238,15 @@ test('types.js lists exactly the actions and outbox kinds that exist', () => {
   const start = union.lastIndexOf('@typedef');
   const written = new Set([...union.slice(start).matchAll(/type: '([\w/]+)'/g)].map((m) => m[1]));
   const real = new Set(actionTypes());
-  assert.deepEqual([...real].filter((t) => !written.has(t)), [], 'actions missing from the Action typedef');
+  // An action a builder added is not in the (frozen) typedef: it is documented where it is exported instead.
+  const table = registry.table('actions');
+  const undocumented = [...real].filter((type) => {
+    if (written.has(type)) return false;
+    const owner = table.get(type)?.owner;
+    const text = files[`systems/${owner}.js`] ?? files[`${owner}.js`] ?? '';
+    return !new RegExp(`/\\*\\*[^/]*\`${type}[ \`]`).test(text);
+  });
+  assert.deepEqual(undocumented, [], 'actions that are neither in the Action typedef nor documented above their entry in `actions`');
   assert.deepEqual([...written].filter((t) => !real.has(t)), [], 'the Action typedef lists actions nobody handles');
 
   const outbox = source.slice(source.indexOf('} OutboxItem\n') - 6000, source.indexOf('} OutboxItem\n'));

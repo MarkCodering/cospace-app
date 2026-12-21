@@ -109,8 +109,8 @@ function view(state, activity, v, env, phone) {
  * What can be done at a venue right now, in registry order. Each entry (ActivityView):
  * `{ id, venue, group, spot?, label, hint, cost: { energy, cash, personal }, enabled, reason?,
  * tone, badge?, options?, needsOption?, gain?, pushThrough?, call? }`. An activity with `options`
- * either has a default (the first enabled one) or says `needsOption: true`: `venue/do` is then
- * refused without `payload.option`. A venue that only opens at night lists
+ * either has a default (the first enabled one; `venue/do` fills it into `payload.option` before
+ * `run` sees it) or says `needsOption: true`: `venue/do` is then refused without `payload.option`. A venue that only opens at night lists
  * its activities disabled during the day. Pure: nothing shown here is rolled here.
  *
  * @param {import('../types.js').GameState} state
@@ -180,12 +180,18 @@ function run(state, action, env, phone) {
   if (phone && !state.location.visited[v.id]) return fail('You have never been there: go once in person.');
   const shown = view(state, activity, v, env, phone);
   if (!shown.enabled) return fail(shown.reason);
-  const payload = action.payload && typeof action.payload === 'object' && !Array.isArray(action.payload) ? action.payload : {};
+  let payload = action.payload && typeof action.payload === 'object' && !Array.isArray(action.payload) ? action.payload : {};
   if (shown.options) {
-    const option = shown.options.find((o) => o.id === payload.option);
+    let option = shown.options.find((o) => o.id === payload.option);
     if (payload.option != null && !option) return fail('That is not one of the options.');
     if (option && option.enabled === false) return fail(option.reason ?? 'That option is not available.');
     if (!option && shown.needsOption) return fail('Pick one of the options first.');
+    if (!option) {
+      // No choice made: the first option that is open is the default, here and nowhere else.
+      option = shown.options.find((o) => o.enabled !== false);
+      if (!option) return fail(shown.options[0]?.reason ?? 'None of the options is open right now.');
+      payload = { ...payload, option: option.id };
+    }
   }
   const result = activity.run(state, v, payload, phone ? { ...env, call: true } : env) ?? { ok: true };
   if (result.ok === false) return result;

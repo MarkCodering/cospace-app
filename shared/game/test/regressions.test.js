@@ -375,6 +375,30 @@ test('B6: what an activity gives back is an object, and an option only has a rea
       }
     }
   }
+  // Without `payload.option`, an activity with options takes the first one that is open (or says it needs one).
+  for (const stage of [3, 5]) {
+    for (const v of sim.data.venues.VENUES) {
+      const probe = atStage(stage, 7);
+      for (const a of selectors.activitiesAt(probe, v.id, {})) {
+        if (!a.enabled || !a.options) continue;
+        const s = atStage(stage, 7);
+        must(s, { type: 'debug/set', path: 'location.at', value: v.id });
+        const seen = [];
+        const real = sim.activities().get(a.id).value;
+        sim.SYSTEMS.push({ id: 'zzspy', venueActivities: [{ ...real, id: 'zzspy/x', run: (state, venue, payload) => void seen.push(payload.option) }] });
+        sim.resetTables();
+        try {
+          const result = act(s, { type: 'venue/do', venue: v.id, activity: 'zzspy/x' });
+          const first = a.options.find((o) => o.enabled);
+          if (a.needsOption || !first) assert.equal(result.ok, false, `${a.id} at ${v.id}`);
+          else assert.deepEqual(seen, [first.id], `${a.id} at ${v.id} takes its first open option`);
+        } finally {
+          sim.SYSTEMS.pop();
+          sim.resetTables();
+        }
+      }
+    }
+  }
   // A description that does not fit is a programming error under strict mode.
   sim.SYSTEMS.push({ id: 'zzbad', venueActivities: [{ id: 'zzbad/x', group: 'work', where: (state, v) => v.id === 'mission-cafe', describe: () => ({ label: 'X', gain: 'Lots' }), run: () => {} }] });
   sim.resetTables();

@@ -450,6 +450,7 @@ export const apps = { ...TUNING.apps, nova: (state) => Boolean(state.story?.nova
 
 /** `{ candor: n }` moves Nova's candor (`{ warmth: n }` is a basic key of effects.js). */
 export const effects = {
+  /** `{ candor: n }` Nova's candor, −100..100. */
   candor: (state, n) => changeCandor(state, n),
 };
 
