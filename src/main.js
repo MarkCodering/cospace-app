@@ -72,7 +72,7 @@ buildBay(stage, sky)
   })
   .catch((err) => {
     console.warn('[cospace] Using fallback landscape', err);
-    gameHook('cityFailed', err); // travel falls back to rides without the 3D city
+    gameHook('noCity', err); // travel falls back to rides without the 3D city
   });
 
 /** Hand the loaded city to the game. Kept apart so a game fault is never reported as a missing city. */
