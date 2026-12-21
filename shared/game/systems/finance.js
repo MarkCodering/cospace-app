@@ -383,7 +383,7 @@ function setSalary(state, action) {
   const salary = Math.round(num(action.salary, -1));
   if (salary < 0 || salary > TUNING.salaryMax) return fail(`Your salary can be anything from $0 to ${money(TUNING.salaryMax)} a year.`);
   if (salary > 0 && state.company.stage < 2) return fail('The company cannot pay you yet. Get out of the garage first.');
-  state.founder.salary = salary;
+  founder.setSalary(state, salary);
   if (salary > 400_000) funding.changeConfidence(state, -2);
   return ok({ salary });
 }

@@ -116,13 +116,15 @@ export function raise(state, modal) {
 }
 
 /**
- * Withdraw every pending modal raised with this `handler` without answering it (the question no
- * longer applies). Returns how many were withdrawn; the UI is told with `{ kind: 'modalClosed', id }`.
+ * Withdraw pending modals without answering them (the question no longer applies). `match` is
+ * a handler key, or a function `(modal) => boolean`; with nothing, every pending modal goes.
+ * Returns how many were withdrawn; the UI is told with `{ kind: 'modalClosed', id }`.
  */
-export function dismiss(state, handler) {
-  const gone = state.events.pending.filter((m) => m.handler === handler);
+export function dismiss(state, match) {
+  const test = typeof match === 'function' ? match : match == null ? () => true : (m) => m.handler === match;
+  const gone = state.events.pending.filter(test);
   if (!gone.length) return 0;
-  state.events.pending = state.events.pending.filter((m) => m.handler !== handler);
+  state.events.pending = state.events.pending.filter((m) => !gone.includes(m));
   for (const modal of gone) emit(state, { kind: 'modalClosed', id: modal.id });
   return gone.length;
 }

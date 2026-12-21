@@ -2,7 +2,7 @@
 // and what goes over the wire is checked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, serialize, deserialize, act, tick, drainOutbox, actionTypes, selectors, publicSnapshot, sanitizePublic, PUBLIC_VERSION, ENDINGS, TOTAL_WEEKS, INDUSTRIES } from '../index.js';
+import { createGame, serialize, deserialize, act, tick, drainOutbox, config, actionTypes, selectors, publicSnapshot, sanitizePublic, PUBLIC_VERSION, ENDINGS, TOTAL_WEEKS, INDUSTRIES } from '../index.js';
 import { play } from '../bot.js';
 import { newCompany, atStage, must, refused, run, assertJsonClean, STATS } from './helpers.js';
 
@@ -226,4 +226,30 @@ test('the public snapshot is small, and what arrives from other players is check
   assert.equal(s.city.peers.length, before + 1);
   assert.equal(s.city.peers.at(-1).company, 'Peer Co');
   assertJsonClean(s);
+});
+
+test('a faulty system does not stop the week, unless strict mode is on', () => {
+  const s = atStage(3, 41);
+  run(s, 2);
+  drainOutbox(s);
+  const broken = deserialize(serialize(s));
+  broken.company.market.channels = null; // a state no system expects
+  config.strict = true;
+  assert.throws(() => tick(deserialize(serialize(broken)), {}));
+  try {
+    config.strict = false;
+    const week = broken.week;
+    assert.equal(tick(broken, {}).ok, true);
+    assert.equal(broken.week, week + 1, 'the week still passes');
+    const faults = broken.log.filter((entry) => entry.fault);
+    assert.ok(faults.length >= 1 && faults.every((f) => /^[a-z]+\.[a-zA-Z]+$/.test(f.fault) && typeof f.msg === 'string'));
+    const toasts = broken.outbox.filter((o) => o.kind === 'toast' && o.tone === 'bad');
+    assert.ok(toasts.length >= 1, 'the fault is reported');
+    drainOutbox(broken);
+    tick(broken, {});
+    const again = broken.outbox.filter((o) => o.kind === 'toast' && toasts.some((t) => t.text === o.text));
+    assert.equal(again.length, 0, 'the same fault is reported once');
+  } finally {
+    config.strict = true;
+  }
 });

@@ -6,7 +6,7 @@ import { ROUNDS, UNLOCKS, CAPS, P2P_KINDS } from '../constants.js';
 import { INVESTORS, investorDef, investorsAt, ROUND_LABELS } from '../data/investors.js';
 import { rivalDef } from '../data/rivals.js';
 import { CHARACTERS } from '../data/people.js';
-import { clamp, round, happen, toast, raise, show, emit, celebrate, fail, ok, num, id as newId, chance, range, int, capEnd, isText } from '../kit.js';
+import { clamp, round, happen, toast, raise, dismiss, show, emit, celebrate, fail, ok, num, id as newId, chance, range, int, capEnd, isText } from '../kit.js';
 import { money, share } from '../format.js';
 import { startDuel } from '../duel.js';
 import * as economy from './economy.js';
@@ -348,8 +348,7 @@ function dropOffer(state, offer, why) {
   const at = state.offers.indexOf(offer);
   if (at >= 0) state.offers.splice(at, 1);
   if (offer.kind === 'p2pOut' && why !== 'accepted') founder.earnPersonal(state, offer.amount, 'refund');
-  const modal = state.events.pending.findIndex((m) => m.data?.offerId === offer.id);
-  if (modal >= 0) state.events.pending.splice(modal, 1);
+  dismiss(state, (m) => m.data?.offerId === offer.id);
 }
 
 /** Start a pitch duel with an investor (the caller has checked that it is allowed). */
@@ -771,8 +770,7 @@ export const duelHandlers = {
 };
 
 function raiseTermSheet(state, offer) {
-  const old = state.events.pending.findIndex((m) => m.data?.offerId === offer.id);
-  if (old >= 0) state.events.pending.splice(old, 1);
+  dismiss(state, (m) => m.data?.offerId === offer.id);
   raise(state, {
     type: 'offer',
     title: `Term sheet: ${ROUND_LABELS[offer.round]}`,

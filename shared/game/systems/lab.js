@@ -4,7 +4,7 @@
 
 import { LAB, LAB_POLICIES, LAB_FINAL_CHOICES, UNLOCKS } from '../constants.js';
 import { industry } from '../data/industries.js';
-import { clamp, round, happen, toast, raise, show, world, celebrate, fail, ok, num, chance } from '../kit.js';
+import { clamp, round, happen, toast, raise, dismiss, show, world, celebrate, fail, ok, num, chance } from '../kit.js';
 import { money } from '../format.js';
 import * as finance from './finance.js';
 import * as team from './team.js';
@@ -330,8 +330,7 @@ function finalChoice(state, action) {
   if (!LAB_FINAL_CHOICES.includes(action.choice)) return fail('That is not one of the four choices.');
   if (!lab?.built || lab.capability < LAB.finalChoiceAt) return fail(`The final choice opens at Capability ${LAB.finalChoiceAt}.`);
   if (lab.finalChoice === 'finish') return fail('You have already decided to finish the race.');
-  const pending = state.events.pending.findIndex((m) => m.handler === 'lab/final');
-  if (pending >= 0) state.events.pending.splice(pending, 1);
+  dismiss(state, 'lab/final');
   if (action.choice === 'finish') {
     lab.finalChoice = 'finish';
     lab.paused = 0;

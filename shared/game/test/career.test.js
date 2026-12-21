@@ -115,3 +115,42 @@ test('the bot reports what happened', () => {
   // An unknown policy plays as the competent one.
   assert.equal(play(createGame({ seed: 1 }), { weeks: 2, policy: 'lucky' }).policy, 'competent');
 });
+
+test('one careful career walks the whole loop: build, launch, sell, hire, raise, fight, list, race', () => {
+  const state = createGame({ seed: 1 });
+  const done = new Map();
+  const activities = new Set();
+  const shown = new Set();
+  const out = play(state, {
+    policy: 'competent',
+    dispatch: (action) => {
+      const result = act(state, action, {});
+      if (result.ok !== false) {
+        done.set(action.type, (done.get(action.type) ?? 0) + 1);
+        if (action.type === 'venue/do') activities.add(action.activity);
+      }
+      return result;
+    },
+    tick: () => {
+      const result = tick(state, {});
+      for (const item of drainOutbox(state)) shown.add(item.kind === 'modal' ? `modal:${item.modal.type}` : item.kind);
+      return result;
+    },
+  });
+  const c = state.company;
+  assert.equal(out.reason, 'ended');
+  assert.deepEqual(c.hqs, ['home', 'hacker-house', 'the-hive', 'somarket-office', 'spire-building', 'crestview-campus', 'singularity-site'], 'every gate was passed by signing a lease');
+  for (const type of ['product/startBuild', 'product/launch', 'founder/do', 'team/hire', 'team/hireBatch', 'market/setChannel', 'travel/arrive', 'venue/do', 'event/choose', 'duel/move', 'rival/counter', 'lab/buyCompute']) {
+    assert.ok(done.get(type) > 0, `the career never did ${type}`);
+  }
+  for (const activity of ['finance/lease', 'funding/coffee', 'funding/pitch', 'funding/ipo', 'lab/build']) assert.ok(activities.has(activity), `never did ${activity}`);
+  for (const kind of ['toast', 'news', 'mission', 'world', 'celebrate', 'save', 'duel', 'modal:event', 'modal:stage', 'modal:offer', 'modal:ending']) assert.ok(shown.has(kind), `the interface was never sent ${kind}`);
+  assert.ok(c.raisedTotal > 1_000_000 && c.round === 'public', 'rounds were raised and the company listed');
+  assert.ok(c.stats.duels >= 3 && c.stats.peakTeam > 50 && c.stats.peakCustomers > 10_000);
+  assert.ok(Object.keys(state.events.seen).length >= 5, 'events happened');
+  assert.ok(Object.values(state.story.missions).filter((m) => m.state === 'done').length >= 8, 'the mission chain moved');
+  assert.ok(state.rivals.every((r) => r.active) && state.rivals.some((r) => r.memory.length > 0), 'rivals showed up and remember');
+  assert.ok(c.lab.built && c.lab.capability === 100);
+  assert.ok(['golden', 'gilded'].includes(state.ending.id));
+  assert.ok(selectors.netWorth(state) > 1_000_000_000 && selectors.rank(state) >= 1 && selectors.rank(state) <= 12, 'the founder is on the Rich List');
+});

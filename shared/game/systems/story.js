@@ -5,7 +5,7 @@ import { ACTS, ENDINGS as ENDING_IDS } from '../constants.js';
 import { MISSIONS, missionDef, MORAL_CHOICES } from '../data/missions.js';
 import { TIPS, MOODS } from '../data/nova.js';
 import { endingDef } from '../data/endings.js';
-import { clamp, round, happen, toast, raise, show, emit, fail, ok, num } from '../kit.js';
+import { clamp, round, happen, toast, raise, dismiss, show, emit, fail, ok, num } from '../kit.js';
 import { fill, money } from '../format.js';
 import { applyEffects, check } from '../effects.js';
 import * as finance from './finance.js';
@@ -309,9 +309,8 @@ export function endGame(state, endingId, extra = {}) {
   if (state.story.nova.built) text += ` ${novaMood(state).text}`;
   state.ending = { id: endingId, week: state.week, title: def.title, text, stats, winner: winner ?? null, tone: def.tone, win: def.win };
   state.mode = 'ended';
-  state.events.pending = [];
+  dismiss(state);
   state.duel = null;
-  state.conflicts = state.conflicts ?? [];
   happen(state, 'game.ended', { id: endingId, title: def.title });
   const choices = [{ id: 'newGamePlus', label: 'New Game+', hint: 'Keep your stats and some of your wealth. The rivals get harder.', action: { type: 'game/newGamePlus' } }];
   if (def.failure || endingId === 'walkaway') choices.push({ id: 'foundAgain', label: 'Found a new company', hint: 'Same founder, same city, a new idea.', action: { type: 'game/foundAgain' } });
@@ -344,8 +343,7 @@ function choose(state, action, env) {
   if (at < 0) return fail('That decision is not in front of you.');
   const result = resolveMoral(state, action.id, action.option, env);
   if (result.ok) {
-    const still = state.events.pending.findIndex((m) => m.handler === 'story/moral' && m.data?.choiceId === action.id);
-    if (still >= 0) state.events.pending.splice(still, 1);
+    dismiss(state, (m) => m.handler === 'story/moral' && m.data?.choiceId === action.id);
   }
   return result;
 }

@@ -46,7 +46,7 @@ export const LAUNCH_VENUES = ['chirper', 'hackathon', 'keynote'];
 export const NEWS_SOURCES = ['techcrunchy', 'chirper', 'nova', 'system'];
 export const TONES = ['good', 'bad', 'warn', 'info', 'neutral'];
 export const MODAL_TYPES = ['event', 'story', 'stage', 'board', 'offer', 'ending', 'burnout', 'insolvency', 'result'];
-export const OUTBOX_KINDS = ['toast', 'news', 'modal', 'duel', 'sound', 'celebrate', 'world', 'mission', 'save', 'p2p'];
+export const OUTBOX_KINDS = ['toast', 'news', 'modal', 'modalClosed', 'duel', 'sound', 'celebrate', 'world', 'mission', 'save', 'p2p'];
 export const VENUE_TYPES = [
   'home', 'hq', 'cafe', 'cowork', 'vc', 'angel', 'accelerator', 'bank', 'exchange', 'law', 'corporate',
   'university', 'lab', 'factory', 'datacenter', 'port', 'media', 'arena', 'court', 'cityhall', 'rival',
@@ -112,7 +112,7 @@ export const UNLOCKS = {
   pricing: 3,
   batchHiring: 3,
   rivals: 3,
-  seedFunds: 3,
+  seedFunds: 2,
   vcs: 4,
   executives: 4,
   secondProduct: 4,

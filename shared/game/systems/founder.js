@@ -253,6 +253,11 @@ export function xpNeeded(state, key) {
   return level >= TUNING.statMax ? null : TUNING.xpPerLevel * level;
 }
 
+/** The founder's yearly pay from the company, dollars (finance checks the limits and pays it weekly). */
+export function setSalary(state, salary) {
+  state.founder.salary = Math.max(0, Math.round(num(salary)));
+}
+
 /** Is the founder out of action (burnout or a getaway)? Returns the reason or null. */
 export function unavailable(state) {
   const f = state.founder;
