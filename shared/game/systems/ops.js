@@ -76,6 +76,9 @@ export function setup(state, stage) {
 
 export const happenings = ['ops.opened', 'ops.closed'];
 
+/** The Operations app: from stage 3, or from stage 2 for businesses that make physical things (G.4). */
+export const apps = { ops: (state) => state.company.stage >= 3 || (state.company.stage >= UNLOCKS.ops && needsCapacity(state)) };
+
 // ---------------------------------------------------------------- readers ---
 
 /** Does this company's industry need physical capacity? */

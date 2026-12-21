@@ -23,6 +23,8 @@ export { SYSTEMS, system, config };
 
 /** How many rounds of happenings one action or tick may cause before the engine stops passing them on. */
 export const HAPPENING_ROUNDS = 8;
+/** Weeks between two net-worth samples in `company.stats.netWorthAt`. */
+const NET_WORTH_EVERY = 24;
 /** The most weeks one action may let pass (a trip, a rest, a burnout). */
 const MAX_OWED_WEEKS = 12;
 /** Weeks between two blocking event modals (G.8). */
@@ -34,7 +36,11 @@ const INBOX_WEEKS = 4;
 
 /** Actions the engine handles itself; everything else belongs to a system (or to debug.js). */
 const CORE_ACTIONS = {
-  'create/company': (state, action) => createCompany(state, action),
+  'create/company': (state, action) => {
+    const result = createCompany(state, action);
+    if (result?.ok !== false) state.richList = computeRichList(state);
+    return result;
+  },
   'event/choose': chooseAction,
   'duel/move': duelMoveAction,
   'duel/abandon': (state) => duel.abandon(state),
@@ -124,7 +130,9 @@ function week(state) {
   if (state.mode === 'play' && state.week >= TOTAL_WEEKS) {
     // Ten years are up: whoever leads the race takes it.
     run('story', 'timeUp', () => {
-      finish(state, 'second', { reason: 'timeUp' });
+      const story = system('story');
+      if (story?.timeUp) story.timeUp(state);
+      else finish(state, 'second', { reason: 'timeUp' });
       flushHappenings(state);
     });
   }
@@ -153,6 +161,12 @@ function bookkeeping(state) {
   if (state.company) {
     const you = state.richList.find((row) => row.kind === 'you');
     if (you) peak(state, 'peakNetWorth', you.netWorth);
+    // A net-worth sample every half year, for the charts and the public snapshot.
+    const stats = state.company.stats;
+    if (you && state.week % NET_WORTH_EVERY === 0 && stats.netWorthAt.at(-1)?.week !== state.week) {
+      stats.netWorthAt.push({ week: state.week, netWorth: Math.round(you.netWorth) });
+      capEnd(stats.netWorthAt, CAPS.netWorthSamples);
+    }
   }
   if (state.mode === 'play' && state.week % SAVE_EVERY_WEEKS === 0) emit(state, { kind: 'save' });
 }

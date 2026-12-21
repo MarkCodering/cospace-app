@@ -47,7 +47,7 @@ export const INVESTORS = [
   { id: 'hale', name: 'Victoria Hale', firm: 'Hale Capital', tier: 'vc', venue: 'hale-capital', cheque: [10_000_000, 120_000_000], minStage: 4, rounds: ['A', 'B', 'C'],
     tastes: { growth: 1.3, revenue: 1.3, pmf: 1.2, hype: 0.5, team: 1.2, vision: 1.4 }, industries: [], toughness: 8, patience: 5, boardSeat: true,
     quirk: 'Never raises her voice and never forgets a number.', blurb: 'The legend of Sand Ridge Road. A mentor to founders she believes in, for as long as she believes.' },
-  { id: 'marguerite', name: 'Marguerite Voss', firm: 'Tidal Growth Partners', tier: 'growth', venue: 'growth-fund', cheque: [120_000_000, 900_000_000], minStage: 5, rounds: ['C', 'growth'],
+  { id: 'marguerite', name: 'Marguerite Voss', firm: 'Tidal Growth Partners', tier: 'growth', venue: 'growth-fund', cheque: [120_000_000, 900_000_000], minStage: 4, rounds: ['C', 'growth'],
     tastes: { growth: 1.2, revenue: 1.8, pmf: 0.8, hype: 0.3, team: 0.9, vision: 0.6 }, industries: [], toughness: 7, patience: 4, boardSeat: true,
     quirk: 'Brings her own spreadsheet of your numbers.', blurb: 'Late-stage money that expects a path to the Bell and a seat near the door.' },
   { id: 'henrik', name: 'Henrik Aaland', firm: 'Northwind Sovereign Fund', tier: 'sovereign', venue: 'sovereign-fund', cheque: [1_000_000_000, 12_000_000_000], minStage: 6, rounds: ['growth', 'public'],

@@ -1,12 +1,13 @@
 // Money: the weekly profit and loss, cash, the valuation mark, insolvency and
-// its rescues, the headquarters and rent, and the stage gates.
+// its rescues, the headquarters and its rent, and the stage gates.
+// (Facilities and their capacity are systems/ops.js.)
 
 import { STAGES, MAX_STAGE, GATES, WEEKS_PER_YEAR, SANDBOX_CASH, RESCUE_OPTIONS, CAPS } from '../constants.js';
 import { venue, hqVenue } from '../data/venues.js';
 import { district } from '../data/districts.js';
 import { industry } from '../data/industries.js';
-import { clamp, round, happen, toast, raise, dismiss, show, celebrate, world, emit, fail, ok, num, peak, capEnd } from '../kit.js';
-import { money, duration } from '../format.js';
+import { clamp, round, happen, toast, sound, note, raise, dismiss, show, celebrate, world, emit, fail, ok, num, peak, capEnd } from '../kit.js';
+import { money, duration, int as count } from '../format.js';
 import * as economy from './economy.js';
 import * as market from './market.js';
 import * as team from './team.js';
@@ -15,14 +16,16 @@ import * as funding from './funding.js';
 import * as lab from './lab.js';
 import * as product from './product.js';
 import * as story from './story.js';
+import * as ops from './ops.js';
+import * as corp from './corp.js';
 
 export const id = 'finance';
 
 export const TUNING = {
   /** Base rent per week of the HQ of each stage, before the district and the economy. */
   rent: [100, 800, 2500, 15_000, 60_000, 200_000, 500_000],
-  /** Weeks of the new rent paid up front when a lease is signed. */
-  leaseDeposit: 4,
+  /** Signing a lease costs nothing up front: this many weeks of the new HQ's rent are free (G.6). */
+  rentFreeWeeks: 4,
   insolvencyWeeks: 4,
   rayLoan: 10_000,
   bridgeWeeks: 12,
@@ -44,14 +47,19 @@ export const TUNING = {
     /** The cached mark moves this fraction of the way to the computed value each week (private companies). */
     smoothing: 0.35,
   },
-  /** Facilities for businesses that make physical things: each adds this many customers of capacity. */
-  facility: { costWeeks: 8, capacity: 25_000, baseCapacity: 2000, capexFrom: 0.5 },
+  /** Shares of the founder's own cash offered by "wire your own money". */
+  wire: [0.1, 0.5, 1],
+  wireMin: 100,
+  /** Alerts: runway below this many weeks is flagged. */
+  runwayWarning: 8,
+  /** `setup`: cash in the bank and the valuation mark at the start of each stage. */
+  setup: { cash: [2000, 30_000, 2_200_000, 14_000_000, 180_000_000, 1_600_000_000, 3_000_000_000], valuation: [50_000, 600_000, 9_000_000, 90_000_000, 1_100_000_000, 11_000_000_000, 16_000_000_000] },
 };
 
 /** Ledger lines: money in … */
 export const INCOME = ['revenue', 'funding', 'income'];
 /** … and money out. Unknown categories are booked under 'other'. */
-export const COSTS = ['cogs', 'payroll', 'rent', 'marketing', 'compute', 'salary', 'activity', 'legal', 'fines', 'other'];
+export const COSTS = ['cogs', 'payroll', 'rent', 'marketing', 'compute', 'salary', 'activity', 'legal', 'fines', 'capex', 'other'];
 const emptyWeek = () => Object.fromEntries([...INCOME, ...COSTS].map((c) => [c, 0]));
 
 // -------------------------------------------------------------- lifecycle ---
@@ -63,13 +71,13 @@ export function onCompanyCreated(state) {
   c.hq = 'home';
   c.hqs = ['home'];
   c.cash = state.sandbox ? SANDBOX_CASH : c.cash;
-  c.ops = { capacity: TUNING.facility.baseCapacity, facilities: [] };
   c.fin = {
     insolvency: null,
     rayLoan: false,
     bridges: 0,
     valuation: TUNING.valuation.floor,
     gateTold: 1,
+    rentFreeUntil: 0,
     week: emptyWeek(),
     ledger: { ...emptyWeek(), net: 0 },
     history: [],
@@ -79,8 +87,8 @@ export function onCompanyCreated(state) {
 export function migrate(state) {
   const c = state.company;
   if (!c) return;
-  c.ops ??= { capacity: TUNING.facility.baseCapacity, facilities: [] };
-  c.fin ??= { insolvency: null, rayLoan: false, bridges: 0, valuation: TUNING.valuation.floor, gateTold: c.stage, week: emptyWeek(), ledger: emptyWeek(), history: [] };
+  c.fin ??= { insolvency: null, rayLoan: false, bridges: 0, valuation: TUNING.valuation.floor, gateTold: c.stage, rentFreeUntil: 0, week: emptyWeek(), ledger: emptyWeek(), history: [] };
+  c.fin.rentFreeUntil ??= 0;
   c.fin.week = { ...emptyWeek(), ...c.fin.week };
   c.fin.ledger = { ...emptyWeek(), ...c.fin.ledger };
   c.fin.history ??= [];
@@ -104,10 +112,20 @@ export function tick(state) {
 
   // The valuation mark.
   const target = computeValuation(state);
+  const before = fin.valuation;
   fin.valuation = Math.round(c.public ? target : fin.valuation + (target - fin.valuation) * TUNING.valuation.smoothing);
+  if (fin.valuation !== before) note(state, 'valuation', c.public ? 'The share price' : fin.valuation > before ? 'Growth and revenue' : 'The mark fades', fin.valuation - before);
+  note(state, 'burn', 'Payroll', -fin.ledger.payroll);
+  note(state, 'burn', 'Rent', -fin.ledger.rent);
+  note(state, 'burn', 'Marketing', -fin.ledger.marketing);
+  note(state, 'burn', 'Compute', -fin.ledger.compute);
+  note(state, 'burn', 'Cost of goods', -fin.ledger.cogs);
   peak(state, 'peakValuation', fin.valuation);
-  fin.history.push({ week: state.week, cash: Math.round(c.cash), valuation: fin.valuation });
+  // The profit and loss of the week, kept for the charts.
+  fin.history.push({ week: state.week, cash: Math.round(c.cash), valuation: fin.valuation, revenue: fin.ledger.revenue, costs: out, net: fin.ledger.net });
   capEnd(fin.history, CAPS.history);
+
+  latchGate(state);
 
   insolvency(state);
   announceGate(state);
@@ -118,6 +136,8 @@ function insolvency(state) {
   const c = state.company;
   const fin = c.fin;
   if (state.sandbox) return;
+  // Nobody goes bankrupt in Uncle Ray's garage (G.3): he lets the rent slide.
+  if (c.stage < 2 && c.cash < 0) c.cash = 0;
   if (c.cash >= 0) {
     if (fin.insolvency) {
       fin.insolvency = null;
@@ -129,7 +149,8 @@ function insolvency(state) {
   }
   if (!fin.insolvency) {
     fin.insolvency = { weeksLeft: TUNING.insolvencyWeeks, since: state.week };
-    happen(state, 'insolvency.started', {});
+    happen(state, 'insolvency.started', { weeksLeft: fin.insolvency.weeksLeft });
+    sound(state, 'alarm');
     raiseRescue(state);
     return;
   }
@@ -172,23 +193,25 @@ function announceGate(state) {
 
 // ---------------------------------------------------------------- readers ---
 
-/** Rent per week of the current HQ: stage base × district × economy and local rent pressure. */
+/** Rent per week of an HQ (default: the current one): stage base × district × economy and local rent pressure. Facilities are extra (`ops.rentPerWeek`). */
 export function rentPerWeek(state, stage = state.company.stage, venueId = state.company.hq) {
   const d = district(venue(venueId)?.district ?? 'garage');
   return Math.round(TUNING.rent[stage - 1] * d.rent * economy.rentMultiplier(state, d.id));
 }
 
-/** This week's costs by category (what the next tick will charge). */
+/** This week's costs by category (what the next tick will charge): `{ cogs, payroll, rent, marketing, compute, salary, other }`. */
 export function costs(state) {
   const c = state.company;
   const revenue = revenuePerWeek(state);
   return {
     cogs: Math.round(revenue * (1 - industry(c.industry).margin)),
     payroll: Math.round(team.payrollPerWeek(state)),
-    rent: rentPerWeek(state),
+    rent: (state.week < c.fin.rentFreeUntil ? 0 : rentPerWeek(state)) + ops.rentPerWeek(state),
     marketing: Math.round(market.marketingSpendPerWeek(state)),
     compute: Math.round(lab.costPerWeek(state)),
     salary: Math.round(state.founder.salary / WEEKS_PER_YEAR),
+    // Running the regions the company expanded into.
+    other: Math.round(team.payrollPerWeek(state) * corp.opexShare(state)),
   };
 }
 
@@ -255,39 +278,67 @@ export function hqCapacity(state) {
   return STAGES[state.company.stage - 1].capacity ?? 1_000_000;
 }
 
-/** Customers the operations can serve (only binding for businesses that make physical things). */
-export function opsCapacity(state) {
+/** Which of the three stage-2 gates counts for this company: 'customers' | 'freeUsers' | 'pilots' (by pricing model and industry, G.6). */
+export function firstGateKind(state) {
   const c = state.company;
-  if (industry(c.industry).capex < TUNING.facility.capexFrom) return 1e12;
-  return c.ops.capacity;
+  if (['free', 'freemium'].includes(c.market.pricing)) return 'freeUsers';
+  if (['enterprise', 'onetime'].includes(c.market.pricing) || ['hardware', 'bio', 'climate'].includes(c.industry)) return 'pilots';
+  return 'customers';
+}
+
+/** How far the company is toward the gate of `next` (0..1, not latched) and the gate in words. */
+function gateProgress(state, next) {
+  const c = state.company;
+  let progress = 0;
+  let text = STAGES[next - 1].gate;
+  if (next === 2) {
+    const kind = firstGateKind(state);
+    const paying = market.payingCustomers(state) / GATES.customers;
+    if (kind === 'freeUsers') [progress, text] = [Math.max(paying, market.activeFreeUsers(state) / GATES.freeUsers), `${count(GATES.freeUsers)} active free users (or ${GATES.customers} paying customers)`];
+    else if (kind === 'pilots') [progress, text] = [Math.max(paying, market.signedPilots(state) / GATES.pilots), `${GATES.pilots} signed pilots or pre-orders (or ${GATES.customers} paying customers)`];
+    else [progress, text] = [paying, `${GATES.customers} paying customers`];
+  } else if (next === 3) progress = Math.max(c.raisedTotal / GATES.raised, market.mrr(state) / GATES.mrr);
+  else if (next === 4) progress = product.pmf(state) / GATES.pmf;
+  else if (next === 5) progress = Math.max(valuation(state) / GATES.unicorn, (c.lastRound?.postMoney ?? 0) / GATES.unicorn, (market.mrr(state) * 12) / GATES.unicornArr);
+  else if (next === 6) progress = c.public ? 1 : Math.max(valuation(state) / GATES.titan, (c.lastRound?.postMoney ?? 0) / GATES.titan);
+  else if (next === 7) progress = lab.isBuilt(state) ? 1 : lab.buildProgress(state);
+  return { progress: clamp(progress, 0, 1), text };
+}
+
+/** Gates latch (G.6): once met, `stats.gateReached[stage]` holds the week and the stage-up stays available. */
+function latchGate(state) {
+  const c = state.company;
+  const next = c.stage + 1;
+  if (next > MAX_STAGE || c.stats.gateReached[next] != null) return;
+  if (gateProgress(state, next).progress >= 1) c.stats.gateReached[next] = state.week;
 }
 
 /**
  * The gate to the next stage.
- * @returns {{ stage: number|null, name: string, ready: boolean, progress: number, text: string, venue: string|null, deposit: number }}
- *   `stage` is the next stage (null at the top), `progress` 0..1, `text` the gate in words.
+ * @returns {{ stage: number|null, name: string, ready: boolean, progress: number, text: string, venue: string|null,
+ *   rent: number, capacity: number|null, unlocks: string[], reachedWeek: number|null }}
+ *   `stage` is the next stage (null at the top), `progress` 0..1 (1 once the gate latched), `text` the gate in
+ *   words, `venue` where the lease is signed, `rent` per week there, `capacity` people it holds.
  */
 export function stageGate(state) {
   const c = state.company;
   const next = c.stage + 1;
-  if (next > MAX_STAGE) return { stage: null, name: STAGES[MAX_STAGE - 1].name, ready: false, progress: 1, text: 'The top of the ladder. Only the race is left.', venue: null, deposit: 0 };
+  if (next > MAX_STAGE) return { stage: null, name: STAGES[MAX_STAGE - 1].name, ready: false, progress: 1, text: 'The top of the ladder. Only the race is left.', venue: null, rent: 0, capacity: null, unlocks: [], reachedWeek: null };
   const def = STAGES[next - 1];
-  let progress = 0;
-  if (next === 2) progress = c.market.customers / GATES.customers;
-  else if (next === 3) progress = Math.max(c.raisedTotal / GATES.raised, market.mrr(state) / GATES.mrr);
-  else if (next === 4) progress = product.pmf(state) / GATES.pmf;
-  else if (next === 5) progress = valuation(state) / GATES.unicorn;
-  else if (next === 6) progress = c.public ? 1 : valuation(state) / GATES.titan;
-  else if (next === 7) progress = lab.isBuilt(state) ? 1 : lab.buildProgress(state);
-  progress = clamp(progress, 0, 1);
+  const reachedWeek = c.stats.gateReached[next] ?? null;
+  const now = gateProgress(state, next);
+  const ready = reachedWeek != null || now.progress >= 1;
   return {
     stage: next,
     name: def.name,
-    ready: progress >= 1,
-    progress: round(progress, 3),
-    text: def.gate,
+    ready,
+    progress: ready ? 1 : round(now.progress, 3),
+    text: now.text,
     venue: def.hq,
-    deposit: rentPerWeek(state, next, def.hq) * TUNING.leaseDeposit,
+    rent: rentPerWeek(state, next, def.hq),
+    capacity: def.capacity,
+    unlocks: [...def.unlocks],
+    reachedWeek,
   };
 }
 
@@ -352,11 +403,15 @@ export function advanceStage(state) {
   if (!gate.stage) return c.stage;
   c.stage = gate.stage;
   c.hq = gate.venue;
+  c.stats.gateReached[c.stage] ??= state.week;
+  c.stats.stageWeeks[c.stage - 1] = state.week;
+  c.fin.rentFreeUntil = state.week + TUNING.rentFreeWeeks;
   if (!c.hqs.includes(gate.venue)) c.hqs.push(gate.venue);
   economy.addRentPressure(state, venue(gate.venue).district, 0.04 * c.stage);
   const def = STAGES[c.stage - 1];
   happen(state, 'stage.up', { stage: c.stage, stageName: def.name, venue: gate.venue, hqName: venue(gate.venue).name });
   celebrate(state, 'stage', { stage: c.stage });
+  sound(state, 'stage-up');
   world(state, 'hq', { venue: gate.venue });
   show(state, {
     type: 'stage',
@@ -367,14 +422,6 @@ export function advanceStage(state) {
   });
   emit(state, { kind: 'save' });
   return c.stage;
-}
-
-/** Add a facility (factory, warehouse, lab space) at a venue: more operations capacity. */
-export function addFacility(state, kind, venueId) {
-  const c = state.company;
-  c.ops.facilities.push({ id: `fac${c.ops.facilities.length + 1}`, kind, venueId });
-  c.ops.capacity += TUNING.facility.capacity * 2 ** c.ops.facilities.length;
-  world(state, 'facility', { venue: venueId });
 }
 
 // ---------------------------------------------------------------- actions ---
@@ -390,7 +437,7 @@ function setSalary(state, action) {
 
 function rescue(state, action) {
   const c = state.company;
-  if (!RESCUE_OPTIONS.includes(action.option)) return fail('That is not one of the rescue options.');
+  if (typeof action.option !== 'string' || !RESCUE_OPTIONS.includes(action.option)) return fail('That is not one of the rescue options.');
   if (!c.fin.insolvency && c.cash >= 0) return fail('The company is not out of cash.');
   const option = rescueOptions(state).find((o) => o.id === action.option);
   if (!option.enabled) return fail(option.reason ?? 'That option is not open.');
@@ -425,26 +472,11 @@ function rescue(state, action) {
   return ok({ option: option.id });
 }
 
-function moveHq(state, action) {
-  const c = state.company;
-  const target = venue(action.venue);
-  if (!target || !c.hqs.includes(target.id)) return fail('You have never held a lease there.');
-  if (target.id === c.hq) return fail('That is already your headquarters.');
-  const stage = target.hq;
-  if (team.teamSize(state) > (STAGES[stage - 1].capacity ?? Infinity)) return fail(`${target.name} only holds ${STAGES[stage - 1].capacity} people. Your team is bigger than that.`);
-  c.hq = target.id;
-  world(state, 'hq', { venue: target.id });
-  toast(state, `${c.name} now works out of ${target.name}.`, 'info');
-  return ok({ venue: target.id });
-}
-
 export const actions = {
   /** `finance/setSalary { salary }`: the founder's yearly pay, from the company. */
   'finance/setSalary': setSalary,
   /** `finance/rescue { option, amount? }`: 'ray' | 'bridge' | 'personal' | 'layoffs' | 'sell' while out of cash. */
   'finance/rescue': rescue,
-  /** `hq/move { venue }`: work out of an HQ you already held (to save rent, or to come back). */
-  'hq/move': moveHq,
 };
 
 export const choiceHandlers = {
@@ -456,18 +488,20 @@ export const choiceHandlers = {
 
 export const venueActivities = [
   {
-    // The stage-up moment: sign the lease at the next HQ once its gate is passed.
+    // The stage-up moment: sign the lease at the next HQ once its gate is passed. No deposit, no energy (G.6).
     id: 'finance/lease',
+    group: 'company',
     where: (state, v) => v.hq === state.company.stage + 1,
     describe: (state, v) => {
       const gate = stageGate(state);
-      const afford = canAfford(state, gate.deposit);
       return {
         label: v.id === 'singularity-site' ? 'Open the lab' : 'Sign the lease',
-        hint: gate.ready ? `Move ${state.company.name} here and become a ${gate.name} company. Deposit: ${money(gate.deposit)}.` : `Needed first: ${gate.text}.`,
-        cost: { energy: 0, cash: gate.deposit },
-        enabled: gate.ready && afford,
-        reason: !gate.ready ? `Not yet: ${gate.text}.` : afford ? undefined : `The deposit is ${money(gate.deposit)}.`,
+        hint: gate.ready
+          ? `Move ${state.company.name} here and become a ${gate.name} company. Rent ${money(gate.rent)} a week, the first month free${gate.capacity ? `, room for ${gate.capacity}` : ''}.`
+          : `Needed first: ${gate.text}.`,
+        cost: { energy: 0, cash: 0 },
+        enabled: gate.ready,
+        reason: gate.ready ? undefined : `Not yet: ${gate.text}.`,
         tone: 'good',
         badge: gate.ready ? 'Ready' : `${Math.round(gate.progress * 100)}%`,
       };
@@ -478,24 +512,119 @@ export const venueActivities = [
     },
   },
   {
-    id: 'finance/facility',
-    where: (state, v) => ['factory', 'port'].includes(v.type) || (v.type === 'lab' && v.district === 'oakline'),
-    describe: (state, v) => {
-      const cost = weekOfMoney(state) * TUNING.facility.costWeeks;
-      const needs = industry(state.company.industry).capex >= TUNING.facility.capexFrom;
-      const here = state.company.ops.facilities.some((f) => f.venueId === v.id);
+    id: 'finance/wire',
+    group: 'company',
+    where: (state, v) => v.type === 'bank',
+    describe: (state) => {
+      const own = Math.floor(state.founder.cash);
       return {
-        label: here ? 'Expand production here' : 'Lease production space',
-        hint: needs ? `More capacity to serve customers (now ${Math.round(state.company.ops.capacity).toLocaleString('en-US')}). ${money(cost)}.` : 'Your business does not need physical operations.',
-        cost: { energy: 5, cash: cost },
-        enabled: needs && state.company.stage >= 2,
-        reason: !needs ? 'Not needed in your industry.' : state.company.stage < 2 ? 'Get out of the garage first.' : undefined,
+        label: 'Wire your own money to the company',
+        hint: `You have ${money(own)} of your own.`,
+        cost: { energy: 0, cash: 0 },
+        enabled: own >= TUNING.wireMin,
+        reason: own >= TUNING.wireMin ? undefined : 'Your own account is nearly empty.',
         tone: 'neutral',
+        options: TUNING.wire.map((share) => ({ id: String(share), label: money(Math.floor(own * share)), enabled: Math.floor(own * share) >= 1 })),
       };
     },
-    run: (state, v) => {
-      addFacility(state, v.type, v.id);
-      return ok();
+    run: (state, v, payload) => {
+      const share = TUNING.wire.find((x) => String(x) === String(payload.option)) ?? TUNING.wire[0];
+      const amount = Math.floor(state.founder.cash * share);
+      if (!(amount >= 1) || !founder.spendPersonal(state, amount)) return fail('Your own account cannot cover that.');
+      earn(state, amount, 'income');
+      toast(state, `You wired ${money(amount)} of your own money to ${state.company.name}.`, 'info');
+      return ok({ amount });
     },
   },
 ];
+
+// ------------------------------------------------------------- extensions ---
+
+export const happenings = ['stage.ready', 'stage.up', 'insolvency.started', 'insolvency.rescued'];
+
+/** `setup(state, stage)`: the HQ, the bank balance and the mark of a company at this stage. */
+export function setup(state, stage) {
+  const c = state.company;
+  const def = STAGES[stage - 1];
+  c.stage = stage;
+  c.hq = def.hq;
+  if (!c.hqs.includes(def.hq)) c.hqs.push(def.hq);
+  for (let s = 2; s <= stage; s++) c.stats.gateReached[s] ??= state.week;
+  c.stats.stageWeeks[stage - 1] ??= state.week;
+  if (!state.sandbox) c.cash = Math.max(c.cash, TUNING.setup.cash[stage - 1]);
+  c.fin.gateTold = stage;
+  c.fin.insolvency = null;
+  markValuation(state, Math.max(c.fin.valuation, TUNING.setup.valuation[stage - 1]));
+}
+
+/** Things the HUD should flag. */
+export function alerts(state) {
+  const c = state.company;
+  if (!c) return [];
+  const out = [];
+  const runway = runwayWeeks(state);
+  if (c.fin.insolvency) out.push({ id: 'finance.insolvent', tone: 'bad', text: `Out of cash: ${duration(c.fin.insolvency.weeksLeft)} to find money.`, app: 'money' });
+  else if (c.stage >= 2 && runway < TUNING.runwayWarning) out.push({ id: 'finance.runway', tone: 'warn', text: `${Math.max(0, Math.floor(runway))} weeks of runway left.`, app: 'money' });
+  const gate = stageGate(state);
+  if (gate.ready) out.push({ id: 'finance.gate', tone: 'good', text: `${gate.name} is within reach: sign the lease at ${venue(gate.venue).name}.`, venue: gate.venue });
+  if (team.teamSize(state) > hqCapacity(state)) out.push({ id: 'finance.crowded', tone: 'warn', text: 'The office is over capacity. Morale suffers.', app: 'team' });
+  return out;
+}
+
+export const selectors = {
+  /** The rescue options while out of cash: `[{ id, label, hint, tone, enabled, reason? }]` (ids: RESCUE_OPTIONS). Empty without a company. */
+  rescueOptions: (state) => (state.company ? rescueOptions(state) : []),
+  /**
+   * The Money app in one call: `{ cash, valuation, burnPerWeek, revenuePerWeek, netPerWeek, runwayWeeks, costs,
+   * ledger (last week's books by category, plus net), history: [{ week, cash, valuation, revenue, costs, net }],
+   * insolvency: { weeksLeft, since } | null, salary, salaryMax, rent: { hq, facilities, freeUntil } }`. Null without a company.
+   */
+  moneyView(state) {
+    const c = state.company;
+    if (!c) return null;
+    return {
+      cash: c.cash,
+      valuation: valuation(state),
+      burnPerWeek: burnPerWeek(state),
+      revenuePerWeek: revenuePerWeek(state),
+      netPerWeek: netPerWeek(state),
+      runwayWeeks: runwayWeeks(state),
+      costs: costs(state),
+      ledger: { ...c.fin.ledger },
+      history: c.fin.history.map((row) => ({ ...row })),
+      insolvency: c.fin.insolvency ? { ...c.fin.insolvency } : null,
+      salary: state.founder.salary,
+      salaryMax: TUNING.salaryMax,
+      rent: { hq: rentPerWeek(state), facilities: ops.rentPerWeek(state), freeUntil: c.fin.rentFreeUntil },
+    };
+  },
+};
+
+function botLease(state, api) {
+  const gate = stageGate(state);
+  if (gate.ready) api.go(gate.venue, 'finance/lease');
+}
+
+export const bot = {
+  competent(state, api) {
+    const c = state.company;
+    if (c.stage >= 3 && state.founder.salary !== 150_000 && runwayWeeks(state) > 30) api.act({ type: 'finance/setSalary', salary: 150_000 });
+    botLease(state, api);
+  },
+  reckless(state, api) {
+    const c = state.company;
+    if (c.stage >= 3 && state.founder.salary !== 900_000 && runwayWeeks(state) > 30) api.act({ type: 'finance/setSalary', salary: 900_000 });
+    botLease(state, api);
+  },
+  bootstrap(state, api) {
+    botLease(state, api);
+  },
+  /** Answers to this system's modals: `answers[handler](state, modal, policy) → choice id`. */
+  answers: {
+    'finance/rescue': (state, modal, policy) => {
+      const open = modal.choices.filter((ch) => !ch.disabled).map((ch) => ch.id);
+      const order = policy === 'passive' ? ['wait'] : policy === 'reckless' ? ['bridge', 'ray', 'personal', 'wait'] : state.company.public ? ['bridge', 'personal', 'layoffs', 'wait'] : ['ray', 'personal', 'bridge', 'layoffs', 'wait'];
+      return order.find((x) => open.includes(x)) ?? open[0];
+    },
+  },
+};

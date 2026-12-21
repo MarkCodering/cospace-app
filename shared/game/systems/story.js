@@ -1,17 +1,19 @@
 // The story: five acts, the mission chain, moral choices, Nova, and the
 // endings (every ending in the game goes through endGame here).
 
-import { ACTS, ENDINGS as ENDING_IDS } from '../constants.js';
+import { ACTS, ENDINGS as ENDING_IDS, APPS, CAPS, LAB, TOTAL_WEEKS } from '../constants.js';
 import { MISSIONS, missionDef, MORAL_CHOICES } from '../data/missions.js';
 import { TIPS, MOODS } from '../data/nova.js';
 import { endingDef } from '../data/endings.js';
-import { clamp, round, happen, toast, raise, dismiss, show, emit, fail, ok, num } from '../kit.js';
+import { clamp, round, happen, toast, sound, raise, dismiss, show, emit, fail, ok, num, own, capEnd } from '../kit.js';
 import { fill, money } from '../format.js';
-import { applyEffects, check } from '../effects.js';
+import { applyEffects, check, compare } from '../effects.js';
+import { table, listOf } from '../registry.js';
+import * as duel from '../duel.js';
 import * as finance from './finance.js';
 import * as founder from './founder.js';
 import * as funding from './funding.js';
-import * as rivals from './rivals.js';
+import * as lab from './lab.js';
 
 export const id = 'story';
 
@@ -20,6 +22,20 @@ export const TUNING = {
   sevenWeeks: { runway: 7, minStage: 3, cooldown: 60 },
   moral: { answerWeeks: 6, cooldown: 48 },
   warmthStart: 10,
+  /** The stage from which each phone app is on the home screen (G.4). Apps that depend on more than the stage are exported as `apps` by their system. */
+  apps: { boardroom: 1, missions: 1, product: 1, money: 1, citymap: 1, inbox: 1, settings: 1, team: 2, life: 2, growth: 3, rivals: 3, news: 3, richlist: 3, corp: 5 },
+  /** What goes on the timeline: happening type → the line (slots from the happening's data). */
+  timeline: {
+    'company.created': 'Founded {name}',
+    'product.launched': 'Launched the product',
+    'stage.up': 'Reached {stageName}',
+    'round.closed': '{round} round: {amountText}',
+    'company.public': 'Went public at {priceText}',
+    'mission.done': '{title}',
+    'conflict.ended': '{conflictName} with {winnerName} on top',
+    'lab.built': 'The lab opened',
+    'game.ended': '{title}',
+  },
 };
 
 // -------------------------------------------------------------- lifecycle ---
@@ -30,7 +46,8 @@ export function init(state) {
     act: 1,
     missions: Object.fromEntries(MISSIONS.map((m) => [m.id, { state: 'locked', objectives: {}, startedWeek: null, deadlineWeek: null }])),
     choices: {},
-    nova: { built: false, level: 0, warmth: TUNING.warmthStart },
+    nova: { built: false, level: 0, warmth: TUNING.warmthStart, candor: 0 },
+    timeline: [],
     tutorialStep: 0,
     epilogue: false,
     moral: {},
@@ -44,6 +61,8 @@ export function migrate(state) {
   s.moral ??= {};
   s.epilogue ??= false;
   s.choices ??= {};
+  s.timeline ??= [];
+  s.nova.candor ??= 0;
 }
 
 /** @param {import('../types.js').GameState} state */
@@ -52,7 +71,7 @@ export function onCompanyCreated(state) {
 }
 
 /** @param {import('../types.js').GameState} state */
-export function tick(state, t) {
+export function tick(state) {
   const s = state.story;
   const c = state.company;
   const act = ACTS.filter((a) => c.stage >= a.fromStage).at(-1);
@@ -61,14 +80,15 @@ export function tick(state, t) {
     happen(state, 'story.act', { act: act.act, title: act.title });
     show(state, { type: 'story', title: `Act ${act.act}: ${act.title}`, body: actLine(act.act), art: 'act' });
   }
-  if (s.nova.built) s.nova.level = c.stage;
+  // Nova grows with the company, and with the model the lab trains (G.11).
+  if (s.nova.built) s.nova.level = c.stage + Math.floor((c.lab?.capability ?? 0) / 34);
 
-  progress(state, t.env);
+  progress(state);
 
   // Missions that ran out of time.
   for (const def of MISSIONS) {
     const m = s.missions[def.id];
-    if (m.state === 'active' && m.deadlineWeek != null && state.week + 1 >= m.deadlineWeek) failMission(state, def, t.env);
+    if (m.state === 'active' && m.deadlineWeek != null && state.week + 1 >= m.deadlineWeek) failMission(state, def);
     if (state.mode !== 'play') return;
   }
 
@@ -85,7 +105,7 @@ export function tick(state, t) {
     if (seen != null && state.week - seen < TUNING.moral.cooldown) continue;
     if (s.choices[def.id] && def.id !== 'layoffs') continue;
     if (state.events.pending.some((m) => m.handler === 'story/moral')) break;
-    if (!check(state, def.when, t.env)) continue;
+    if (!check(state, def.when)) continue;
     s.moral[def.id] = state.week;
     raise(state, {
       type: 'story',
@@ -112,56 +132,62 @@ function actLine(act) {
 
 /** @param {import('../types.js').GameState} state */
 export function onHappenings(state, list) {
-  if (state.mode !== 'play') return;
   const s = state.story;
+  for (const h of list) {
+    const line = own(TUNING.timeline, h.type);
+    if (!line) continue;
+    s.timeline.push({ week: h.week, type: h.type, text: fill(line, h.data) });
+    capEnd(s.timeline, CAPS.timeline);
+  }
+  if (state.mode !== 'play') return;
   for (const def of MISSIONS) {
     const m = s.missions[def.id];
     if (m.state !== 'active') continue;
     for (const objective of def.objectives) {
       if (!objective.count || m.objectives[objective.id] === true) continue;
-      const hits = list.filter((h) => h.type === objective.count.type && Object.entries(objective.count.where ?? {}).every(([k, v]) => h[k] === v)).length;
+      const hits = list.filter((h) => h.type === objective.count.type && Object.entries(objective.count.where ?? {}).every(([k, v]) => h.data[k] === v)).length;
       if (hits) m.objectives[objective.id] = Math.min(objective.count.n, (m.objectives[objective.id] || 0) + hits);
     }
   }
-  progress(state, {});
+  progress(state);
 }
 
 /** Start what can start, tick off what is done, finish what is complete. */
-function progress(state, env) {
+function progress(state) {
   const s = state.story;
   for (const def of MISSIONS) {
     const m = s.missions[def.id];
-    if (m.state === 'locked' && !def.manual && (def.after ?? []).every((dep) => s.missions[dep]?.state === 'done') && check(state, def.when, env)) startMission(state, def.id);
+    if (m.state === 'locked' && !def.manual && (def.after ?? []).every((dep) => s.missions[dep]?.state === 'done') && check(state, def.when)) startMission(state, def.id);
     if (m.state !== 'active') continue;
     let all = true;
     for (const objective of def.objectives) {
       if (m.objectives[objective.id] === true) continue;
-      const done = objective.count ? (m.objectives[objective.id] || 0) >= objective.count.n : check(state, objective.check, env);
+      const done = objective.count ? (m.objectives[objective.id] || 0) >= objective.count.n : check(state, objective.check);
       if (done) m.objectives[objective.id] = true;
       else all = false;
     }
-    if (all) completeMission(state, def, env);
+    if (all) completeMission(state, def);
     if (state.mode !== 'play') return;
   }
 }
 
-function completeMission(state, def, env) {
+function completeMission(state, def) {
   const m = state.story.missions[def.id];
   m.state = 'done';
   m.doneWeek = state.week;
   emit(state, { kind: 'mission', id: def.id, state: 'done' });
   happen(state, 'mission.done', { id: def.id, title: def.title });
   toast(state, `Mission complete: ${def.title}`, 'good');
-  applyEffects(state, def.reward, env);
+  applyEffects(state, def.reward);
 }
 
-function failMission(state, def, env) {
+function failMission(state, def) {
   const m = state.story.missions[def.id];
   m.state = 'failed';
   emit(state, { kind: 'mission', id: def.id, state: 'failed' });
   happen(state, 'mission.failed', { id: def.id, title: def.title });
   toast(state, `Mission failed: ${def.title}`, 'bad');
-  applyEffects(state, def.fail, env);
+  applyEffects(state, def.fail);
 }
 
 // ---------------------------------------------------------------- readers ---
@@ -184,7 +210,7 @@ function objectiveView(def, m, objective) {
  */
 export function objectives(state) {
   const s = state.story;
-  if (!s || state.mode === 'create') return [];
+  if (!s || state.mode !== 'play') return [];
   return MISSIONS.filter((def) => s.missions[def.id].state === 'active')
     .sort((a, b) => s.missions[b.id].startedWeek - s.missions[a.id].startedWeek)
     .map((def) => {
@@ -210,14 +236,27 @@ export function missionViews(state) {
   });
 }
 
-/** What Nova would say right now: `{ id, text, app?, venue? }`, or null before she is built. */
-export function novaTip(state, env = {}) {
+/** What Nova would say right now: `{ id, text, app, venue }`, or null before she is built. Tips: data/nova.js plus every system's `tips` export. */
+export function novaTip(state) {
   if (!state.story?.nova.built || !state.company) return null;
   let best = null;
-  for (const tip of TIPS) {
-    if ((!best || tip.priority > best.priority) && check(state, tip.when, env)) best = tip;
+  for (const tip of [...TIPS, ...listOf('tips').map((x) => x.value)]) {
+    if ((!best || tip.priority > best.priority) && check(state, tip.when)) best = tip;
   }
   return best ? { id: best.id, text: best.text, app: best.app ?? null, venue: best.venue ?? null } : null;
+}
+
+/**
+ * The phone apps on the home screen right now (ids of APPS, in that order). The rule of an app is
+ * its stage in TUNING.apps, or the `apps = { id: stage | (state) => boolean }` export of the system that owns it.
+ */
+export function appsUnlocked(state) {
+  if (!state?.company) return [];
+  const rules = table('apps');
+  return APPS.filter((app) => {
+    const rule = rules.get(app)?.value;
+    return typeof rule === 'function' ? Boolean(rule(state)) : state.company.stage >= (rule ?? Infinity);
+  });
 }
 
 /** How Nova feels about the founder: `{ id: 'warm'|'neutral'|'cold', text }`. */
@@ -244,15 +283,21 @@ export function startMission(state, missionId) {
   return true;
 }
 
-/** Nova's warmth, −100..100. */
+/** Nova's warmth, −100..100: how the founder treats people. */
 export function changeWarmth(state, d) {
   const nova = state.story.nova;
   nova.warmth = round(clamp(nova.warmth + num(d), -100, 100), 1);
 }
 
+/** Nova's candor, −100..100: honest choices raise it, shady ones lower it. */
+export function changeCandor(state, d) {
+  const nova = state.story.nova;
+  nova.candor = round(clamp(nova.candor + num(d), -100, 100), 1);
+}
+
 /** Record a story choice (`choiceId` → `optionId`). */
 export function setChoice(state, choiceId, optionId) {
-  state.story.choices[choiceId] = optionId;
+  if (typeof choiceId === 'string') state.story.choices[choiceId] = optionId;
 }
 
 /** Nova comes online (Act 1). */
@@ -281,6 +326,9 @@ function endingStats(state, endingId) {
     raised: c?.raisedTotal ?? 0,
     philanthropy: state.founder.philanthropy,
     warmth: state.story.nova.warmth,
+    candor: state.story.nova.candor,
+    weeksLeft: Math.max(0, TOTAL_WEEKS - state.week),
+    rivalForecast: lab.raceView(state).forecast.rival,
     capability: c?.lab?.capability ?? 0,
     alignment: c?.lab?.alignment ?? 0,
     missions: Object.values(state.story.missions).filter((m) => m.state === 'done').length,
@@ -291,33 +339,66 @@ function endingStats(state, endingId) {
 /**
  * End the career. Every ending goes through here.
  * @param {import('../types.js').EndingId} endingId
- * @param {{ winner?: string, winnerAlignment?: number, buyer?: string, price?: number, reason?: string }} [extra]
+ * @param {{ winner?: string, winnerAlignment?: number, buyer?: string, price?: number, payout?: number, reason?: string }} [extra]
+ *   `reason: 'timeUp'`: the decade ran out with nobody across the line
  * @returns {object|null} `state.ending`, or null when the game had already ended
  */
 export function endGame(state, endingId, extra = {}) {
-  if (state.mode === 'ended' || !ENDING_IDS.includes(endingId)) return null;
+  if (state.mode === 'ended' || typeof endingId !== 'string' || !ENDING_IDS.includes(endingId)) return null;
   const def = endingDef(endingId);
-  const leader = rivals.leadingLab(state);
+  const leader = lab.leadingRival(state);
+  const timeUp = extra.reason === 'timeUp';
+  const company = state.company?.name ?? 'the company';
   const winner = extra.winner ?? (endingId === 'second' ? leader?.name ?? 'Omnicorp' : state.company?.name);
   const stats = endingStats(state, endingId);
-  let text = fill(def.text, { founder: state.founder.name, company: state.company?.name ?? 'the company', winner, netWorth: money(stats.netWorth) });
+  let text = fill(def.text, { founder: state.founder.name, company, winner, netWorth: money(stats.netWorth) });
   if (endingId === 'second') {
-    const careful = (extra.winnerAlignment ?? leader?.alignment ?? 30) >= 70;
+    const careful = (extra.winnerAlignment ?? leader?.alignment ?? 30) >= LAB.goldenAlignment;
+    // Nobody finished: say who was ahead, not who "reached the Singularity first".
+    if (timeUp) text = `Ten years, and nobody crossed the line. ${winner} was closest when the decade ended, and the world that follows leans their way. ${company} is still a very good company. It is just no longer the story.`;
     text += careful ? ' They were careful, at least. The future is somebody else\u2019s, and it is mostly kind.' : ' They were not careful. The future is somebody else\u2019s, and it is in a hurry.';
-  }
+  } else if (timeUp) text = `The decade ran out with ${company} in front, and that turned out to be enough. ${text}`;
   if (endingId === 'walkaway' && extra.price) text += ` The price was ${money(extra.price)}; your share came to ${money(extra.payout ?? 0)}.`;
   if (state.story.nova.built) text += ` ${novaMood(state).text}`;
-  state.ending = { id: endingId, week: state.week, title: def.title, text, stats, winner: winner ?? null, tone: def.tone, win: def.win };
+  state.ending = { id: endingId, week: state.week, title: def.title, text, stats, winner: winner ?? null, tone: def.tone, win: def.win, reason: extra.reason ?? null };
   state.mode = 'ended';
   dismiss(state);
-  state.duel = null;
+  // An open duel screen is told to close.
+  duel.cancel(state);
   happen(state, 'game.ended', { id: endingId, title: def.title });
-  const choices = [{ id: 'newGamePlus', label: 'New Game+', hint: 'Keep your stats and some of your wealth. The rivals get harder.', action: { type: 'game/newGamePlus' } }];
-  if (def.failure || endingId === 'walkaway') choices.push({ id: 'foundAgain', label: 'Found a new company', hint: 'Same founder, same city, a new idea.', action: { type: 'game/foundAgain' } });
-  choices.push({ id: 'epilogue', label: 'Keep exploring the city', hint: 'The clock stays stopped.', action: { type: 'game/epilogue' } });
-  show(state, { type: 'ending', title: def.title, body: text, art: `ending-${endingId}`, tone: def.tone, data: { ending: endingId, stats }, choices });
+  sound(state, 'ending');
+  const late = stats.weeksLeft < 200;
+  const again = { id: 'foundAgain', label: late ? 'Found an epilogue venture' : 'Found a new company', hint: 'Same founder, same city, a new idea.', action: { type: 'game/foundAgain' } };
+  const plus = { id: 'newGamePlus', label: 'New Game+', hint: 'Keep your stats and some of your wealth. The rivals get harder.', action: { type: 'game/newGamePlus' } };
+  const canAgain = def.failure || endingId === 'walkaway';
+  // With little of the decade left, starting over is the main offer (G.14).
+  const choices = canAgain ? (late ? [plus, again] : [again, plus]) : [plus];
+  choices.push({ id: 'epilogue', label: endingId === 'walkaway' ? 'Walk away' : 'Keep exploring the city', hint: 'The clock stays stopped.', action: { type: 'game/epilogue' } });
+  show(state, { type: 'ending', title: def.title, body: text, art: `ending-${endingId}`, tone: def.tone, blocking: true, data: { ending: endingId, stats }, choices });
   emit(state, { kind: 'save' });
   return state.ending;
+}
+
+/**
+ * The company was sold (`funding.sellCompany`, an accepted acquisition, a fire sale): the founder
+ * has the money and no company. The ending screen offers "Found again" and "Walk away".
+ * @param {{ buyer: string, price: number, payout: number }} outcome
+ */
+export function afterSale(state, outcome = {}) {
+  return endGame(state, 'walkaway', { ...outcome, reason: 'sold' });
+}
+
+/**
+ * Week 480: ten years are up. Whoever leads the race takes it: the player's lab when it is
+ * ahead of every rival (golden or gilded by its alignment), otherwise the leading rival.
+ */
+export function timeUp(state) {
+  const mine = state.company?.lab?.built ? state.company.lab : null;
+  const leader = lab.leadingRival(state);
+  if (mine && mine.capability > 0 && (!leader || mine.capability >= leader.capability)) {
+    return endGame(state, mine.alignment >= LAB.goldenAlignment ? 'golden' : 'gilded', { alignment: mine.alignment, reason: 'timeUp' });
+  }
+  return endGame(state, 'second', { winner: leader?.name, winnerAlignment: leader?.alignment, reason: 'timeUp' });
 }
 
 /** `game/epilogue`: roam the city after the ending. */
@@ -328,33 +409,19 @@ export function startEpilogue(state) {
 
 // ---------------------------------------------------------------- actions ---
 
-function resolveMoral(state, choiceId, optionId, env) {
+function resolveMoral(state, choiceId, optionId) {
   const def = MORAL_CHOICES.find((c) => c.id === choiceId);
   const option = def?.options.find((o) => o.id === optionId);
   if (!option) return fail('That is not one of the options.');
   setChoice(state, def.id, option.id);
-  applyEffects(state, option.effects, env);
+  applyEffects(state, option.effects);
   happen(state, 'story.chose', { choice: def.id, option: option.id });
   return ok({ choice: def.id, option: option.id });
 }
 
-function choose(state, action, env) {
-  const at = state.events.pending.findIndex((m) => m.handler === 'story/moral' && m.data?.choiceId === action.id);
-  if (at < 0) return fail('That decision is not in front of you.');
-  const result = resolveMoral(state, action.id, action.option, env);
-  if (result.ok) {
-    dismiss(state, (m) => m.handler === 'story/moral' && m.data?.choiceId === action.id);
-  }
-  return result;
-}
-
-export const actions = {
-  /** `story/choose { id, option }`: answer a moral choice ('layoffs', 'unsafeRelease') by its id. */
-  'story/choose': choose,
-};
-
+// Every story decision is a pending modal, answered like any other: { type: 'event/choose', id, choice }.
 export const choiceHandlers = {
-  'story/moral': (state, modal, optionId, env) => resolveMoral(state, modal.data.choiceId, optionId, env),
+  'story/moral': (state, modal, optionId) => resolveMoral(state, modal.data.choiceId, optionId),
 };
 
 // ------------------------------------------------------- venue activities ---
@@ -362,12 +429,69 @@ export const choiceHandlers = {
 export const venueActivities = [
   {
     id: 'story/nova',
+    group: 'story',
+    spot: 'nova',
     where: (state, v) => Boolean(v.home) && state.story.nova.built,
-    describe: (state, v, env) => ({ label: 'Ask Nova', hint: novaTip(state, env)?.text ?? '', cost: { energy: 0, cash: 0 }, enabled: true, tone: 'neutral', spot: 'nova' }),
-    run: (state, v, payload, env) => {
-      const tip = novaTip(state, env);
-      if (tip) emit(state, { kind: 'toast', text: `Nova: ${tip.text}`, tone: 'info' });
+    describe: (state) => ({ label: 'Ask Nova', hint: novaTip(state)?.text ?? '', cost: { energy: 0, cash: 0 }, enabled: true, tone: 'neutral' }),
+    run: (state) => {
+      const tip = novaTip(state);
+      if (tip) toast(state, `Nova: ${tip.text}`, 'info');
       return ok({ tip });
     },
   },
 ];
+
+// ------------------------------------------------------------- extensions ---
+
+export const happenings = ['story.act', 'story.chose', 'mission.started', 'mission.done', 'mission.failed', 'nova.built', 'game.ended'];
+
+/** The apps that open by stage alone (see TUNING.apps), and Nova's once she is built. */
+export const apps = { ...TUNING.apps, nova: (state) => Boolean(state.story?.nova.built) && state.company.stage >= 2 };
+
+/** `{ candor: n }` moves Nova's candor (`{ warmth: n }` is a basic key of effects.js). */
+export const effects = {
+  candor: (state, n) => changeCandor(state, n),
+};
+
+/** `{ candor: { gte: 20 } }`, `{ warmth: { lt: 0 } }`: Nova's two scores, −100..100. */
+export const conditions = {
+  candor: (state, rule) => compare(state.story?.nova.candor ?? 0, rule),
+  warmth: (state, rule) => compare(state.story?.nova.warmth ?? 0, rule),
+};
+
+/** `setup(state, stage)`: the story of a company at this stage (Nova built, the act set, missions of earlier acts closed). */
+export function setup(state, stage) {
+  const s = state.story;
+  const act = ACTS.filter((a) => stage >= a.fromStage).at(-1).act;
+  if (stage >= 2 && !s.nova.built) {
+    s.nova.built = true;
+    s.nova.level = stage;
+  }
+  s.act = Math.max(s.act, act);
+  for (const def of MISSIONS) {
+    const m = s.missions[def.id];
+    if (def.manual || def.act >= act || m.state === 'done') continue;
+    Object.assign(m, { state: 'done', objectives: Object.fromEntries(def.objectives.map((o) => [o.id, true])), startedWeek: m.startedWeek ?? state.week, deadlineWeek: null, doneWeek: state.week });
+  }
+}
+
+export const selectors = {
+  /** See story.appsUnlocked: the ids of the phone apps on the home screen. */
+  appsUnlocked,
+  /** The company's history in a few lines, oldest first: `[{ week, type, text }]` (at most CAPS.timeline). */
+  timeline: (state) => (state.story?.timeline ?? []).map((row) => ({ ...row })),
+  /** Nova for the interface: `{ built, level, warmth, candor, mood: { id, text }, tip }`. */
+  nova: (state) => ({ ...(state.story?.nova ?? { built: false, level: 0, warmth: 0, candor: 0 }), mood: novaMood(state), tip: state.story ? novaTip(state) : null }),
+};
+
+export const bot = {
+  answers: {
+    /** Moral choices: the careful take the first option that is not marked bad, the reckless the shady one. */
+    'story/moral': (state, modal, policy) => {
+      const open = modal.choices.filter((ch) => !ch.disabled);
+      if (policy === 'reckless') return (open.find((ch) => ch.tone === 'bad' || ch.tone === 'warn') ?? open[0])?.id;
+      if (policy === 'passive') return open.at(-1)?.id;
+      return (open.find((ch) => ch.tone === 'good') ?? open.find((ch) => ch.tone !== 'bad' && ch.tone !== 'warn') ?? open[0])?.id;
+    },
+  },
+};

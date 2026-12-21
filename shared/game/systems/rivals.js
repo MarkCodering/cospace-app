@@ -1,9 +1,10 @@
 // Rivals: five competitors who appear as the company grows, grow on their own
-// curves, run frontier labs, and fight the player in conflicts of eight kinds.
+// curves and fight the player in conflicts of eight kinds. (Their frontier
+// labs — the `lab` field of each rival — belong to systems/lab.js.)
 
-import { CONFLICT_TYPES, UNLOCKS, CAPS, LAB } from '../constants.js';
+import { CONFLICT_TYPES, UNLOCKS, CAPS } from '../constants.js';
 import { RIVALS, rivalDef, CONFLICTS, conflictDef } from '../data/rivals.js';
-import { clamp, round, happen, toast, fail, ok, num, uid as newId, chance, int, range, weighted, capEnd } from '../kit.js';
+import { clamp, round, happen, toast, fail, ok, num, uid as newId, chance, int, weighted, capEnd } from '../kit.js';
 import { money } from '../format.js';
 import * as economy from './economy.js';
 import * as finance from './finance.js';
@@ -12,6 +13,7 @@ import * as market from './market.js';
 import * as team from './team.js';
 import * as funding from './funding.js';
 import * as scrutiny from './scrutiny.js';
+import * as lab from './lab.js';
 
 export const id = 'rivals';
 
@@ -20,12 +22,17 @@ export const TUNING = {
   moveGap: [12, 26],
   firstMove: [6, 14],
   maxConflicts: 2,
+  /** Interruption budget (G.8): no rival move before this many weeks into stage 3, and this many weeks between rival-started conflicts (stages 3–4 / later). */
+  quietWeeks: 8,
+  gap: { early: 8, late: 5 },
+  /** A rival does not pile on a company with less runway than this (weeks). */
+  mercyRunway: 6,
+  /** Rubber band (G.15): growth × clamp(base + slope × player valuation / rival valuation, min, max). */
+  band: { base: 0.85, slope: 0.3, min: 0.85, max: 1.15 },
   /** A rival this friendly (or allied) does not attack. */
   peaceAt: 40,
   allyAt: 30,
   visit: { energy: 10, relation: 6 },
-  /** Lab progress wobbles by this fraction around the rival's weekly rate. */
-  labNoise: 0.2,
   weekly: {
     priceWar: { cashWeeks: 0.12 },
     talentPoach: { chance: 0.3 },
@@ -48,9 +55,16 @@ export const TUNING = {
 // -------------------------------------------------------------- lifecycle ---
 
 /** @param {import('../types.js').GameState} state */
-export function init(state) {
-  state.rivals = RIVALS.map(fresh);
+export function init(state, options = {}) {
+  // Founding again happens in the same city: the rivals carry on where they were.
+  const kept = Array.isArray(options.carry?.rivals) ? options.carry.rivals : null;
+  state.rivals = RIVALS.map((def) => kept?.find((r) => r.id === def.id) ?? fresh(def));
   state.conflicts = [];
+}
+
+/** What survives into the next career: the rivals themselves when founding again in the same city. */
+export function carry(state, kind) {
+  return kind === 'again' ? { rivals: JSON.parse(JSON.stringify(state.rivals)) } : {};
 }
 
 function fresh(def) {
@@ -72,6 +86,7 @@ function fresh(def) {
     allied: false,
     appearedWeek: null,
     nextMoveWeek: 0,
+    lastAttackWeek: -99,
   };
 }
 
@@ -83,6 +98,7 @@ export function migrate(state) {
   for (const r of state.rivals) {
     r.allied ??= false;
     r.memory ??= [];
+    r.lastAttackWeek ??= -99;
   }
   state.conflicts ??= [];
   for (const x of state.conflicts) x.tried ??= [];
@@ -93,18 +109,13 @@ export function tick(state) {
   const c = state.company;
   for (const r of state.rivals) {
     const def = rivalDef(r.id);
-    // Labs open on their own schedule, whether or not the player has met the rival.
-    if (def.lab && state.week >= def.lab.fromWeek) {
-      r.lab ??= { capability: 0, alignment: def.lab.alignment, slowed: 0 };
-      const slowed = r.lab.slowed > 0 ? 0.4 : 1;
-      if (r.lab.slowed > 0) r.lab.slowed -= 1;
-      advanceLab(state, r.id, def.lab.rate * state.difficulty * slowed * (1 + range(state, -TUNING.labNoise, TUNING.labNoise)));
-    }
     if (!r.active) {
       if (c.stage >= def.appearStage && c.stage >= UNLOCKS.rivals) appear(state, r);
       continue;
     }
-    r.valuation = Math.round(r.valuation * (1 + def.growth * economy.multiplier(state, 'valuation') * state.difficulty));
+    const B = TUNING.band;
+    const band = clamp(B.base + B.slope * (finance.valuation(state) / Math.max(1, r.valuation)), B.min, B.max);
+    r.valuation = Math.round(r.valuation * (1 + def.growth * economy.multiplier(state, 'valuation') * state.difficulty * band));
     r.mrr = Math.round(r.valuation / 100);
     r.cash = Math.round(r.valuation * 0.05);
     if (!r.allied) r.share = round(clamp(r.share + TUNING.shareGrowth * state.difficulty, 0, Math.min(TUNING.shareMax, def.share * 2)), 4);
@@ -128,6 +139,13 @@ function maybeAttack(state, r, def) {
   const gap = TUNING.moveGap;
   r.nextMoveWeek = state.week + Math.round(int(state, gap[0], gap[1]) / state.difficulty);
   if (r.allied || r.relation >= TUNING.peaceAt) return;
+  // The interruption budget (G.8).
+  const c = state.company;
+  const since3 = state.week - (c.stats.stageWeeks[2] ?? Infinity);
+  if (!(since3 >= TUNING.quietWeeks)) return;
+  const last = Math.max(...state.rivals.map((x) => x.lastAttackWeek ?? -99));
+  if (state.week - last < (c.stage <= 4 ? TUNING.gap.early : TUNING.gap.late)) return;
+  if (c.fin.insolvency || finance.runwayWeeks(state) < TUNING.mercyRunway) return;
   if (state.conflicts.length >= TUNING.maxConflicts || state.conflicts.some((x) => x.attacker === r.id || x.defender === r.id)) return;
   const grudge = r.relation < -30 ? 0.2 : 0;
   if (!chance(state, clamp(def.aggression + grudge, 0, 0.95))) return;
@@ -136,6 +154,7 @@ function maybeAttack(state, r, def) {
     .filter(([type]) => type !== 'talentPoach' || team.staffCount(state) >= 3)
     .map(([type, weight]) => ({ type, weight }));
   if (!options.length) return;
+  r.lastAttackWeek = state.week;
   startConflict(state, { type: weighted(state, options).type, attacker: r.id, defender: 'player' });
 }
 
@@ -163,7 +182,7 @@ function runConflict(state, conflict) {
     const A = TUNING.attack;
     r.share = round(clamp(r.share + A.share, 0, 1), 4);
     r.valuation = Math.round(r.valuation * (1 + A.valuation));
-    if (r.lab && (conflict.type === 'patentFight' || conflict.type === 'talentPoach')) advanceLab(state, r.id, A.lab);
+    if (conflict.type === 'patentFight' || conflict.type === 'talentPoach') lab.advanceRival(state, r.id, A.lab);
   }
   conflict.weeksLeft -= 1;
   if (conflict.weeksLeft <= 0) {
@@ -198,20 +217,6 @@ export function marketShare(state, rivalId) {
 /** Is a conflict of this type running that involves the player? */
 export function inConflict(state, type) {
   return state.conflicts.some((x) => x.type === type);
-}
-
-/** The rival lab that is furthest along: `{ id, name, founder, capability, alignment }`, or null. */
-export function leadingLab(state) {
-  let best = null;
-  for (const r of state.rivals) {
-    if (r.lab && (!best || r.lab.capability > best.capability)) best = { id: r.id, name: r.name, founder: r.founder, capability: r.lab.capability, alignment: r.lab.alignment };
-  }
-  return best;
-}
-
-/** Every rival lab, furthest first. */
-export function labs(state) {
-  return state.rivals.filter((r) => r.lab).map((r) => ({ id: r.id, name: r.name, capability: r.lab.capability, alignment: r.lab.alignment })).sort((a, b) => b.capability - a.capability);
 }
 
 /** The conflicts for the interface, each with its name, who is who and the counters open to the player. */
@@ -324,31 +329,13 @@ export function endConflict(state, conflictId, winner) {
   return conflict;
 }
 
-/** Move a rival's lab capability by `d` points (negative: a setback). */
-export function advanceLab(state, rivalId, d) {
-  const r = rival(state, rivalId);
-  if (!r?.lab) return 0;
-  const before = r.lab.capability;
-  r.lab.capability = round(clamp(r.lab.capability + num(d), 0, LAB.finish), 2);
-  for (const mark of [25, 50, 75, 90]) {
-    if (before < mark && r.lab.capability >= mark) happen(state, 'lab.milestone', { who: r.name, rival: r.id, capability: mark, distance: mark >= 90 ? 'weeks away' : mark >= 50 ? 'closer than you think' : 'years away' });
-  }
-  return r.lab.capability;
-}
-
-/** Slow a rival's lab for a number of weeks (regulators, lawsuits, lost researchers). */
-export function slowLab(state, rivalId, weeks) {
-  const r = rival(state, rivalId);
-  if (r?.lab) r.lab.slowed = Math.max(r.lab.slowed ?? 0, Math.round(weeks));
-}
-
 // ---------------------------------------------------------------- actions ---
 
 function startMove(state, action) {
   const c = state.company;
   const r = rival(state, action.rival);
-  const def = conflictDef(action.move);
-  if (!CONFLICT_TYPES.includes(action.move) || !def) return fail('That is not a competitive move.');
+  const def = typeof action.move === 'string' && CONFLICT_TYPES.includes(action.move) ? conflictDef(action.move) : null;
+  if (!def) return fail('That is not a competitive move.');
   if (!r || !r.active) return fail('You have no rival by that name yet.');
   if (c.stage < UNLOCKS.rivals) return fail('Pick fights once you are out of Pre-seed.');
   if (action.move === 'hostileAcquisition' && c.stage < UNLOCKS.acquisitions) return fail('Buying companies is for unicorns.');
@@ -403,9 +390,9 @@ function ally(state, action) {
 }
 
 export const actions = {
-  /** `rival/startMove { rival, move }`: start one of the eight moves (a CONFLICT_TYPES id) against a rival. */
+  /** `rival/startMove { rival, move }`: start one of the eight moves (a CONFLICT_TYPES id) against a rival → `{ conflict, cost }`. */
   'rival/startMove': startMove,
-  /** `rival/counter { conflict, counter }`: answer a move with one of its counters. */
+  /** `rival/counter { conflict?, counter }`: answer a move with one of its counters → `{ won, counter }`. */
   'rival/counter': counter,
   /** `rival/ally { rival }`: propose a truce (needs a good relation). */
   'rival/ally': ally,
@@ -425,6 +412,7 @@ export function onHappenings(state, list) {
 export const venueActivities = [
   {
     id: 'rival/visit',
+    group: 'meet',
     where: (state, v) => v.type === 'rival' || v.type === 'megacorp',
     describe: (state, v) => {
       const r = rival(state, v.rival ?? 'omnicorp');
@@ -449,3 +437,65 @@ export const venueActivities = [
     },
   },
 ];
+
+// ------------------------------------------------------------- extensions ---
+
+export const happenings = ['rival.appeared', 'rival.allied', 'conflict.started', 'conflict.ended'];
+
+/** `setup(state, stage)`: the rivals a company at this stage has already met. */
+export function setup(state, stage) {
+  if (stage < UNLOCKS.rivals) return;
+  for (const r of state.rivals) {
+    const def = rivalDef(r.id);
+    if (r.active || stage < def.appearStage) continue;
+    r.active = true;
+    r.appearedWeek = state.week;
+    r.share = def.share;
+    r.nextMoveWeek = state.week + TUNING.moveGap[0];
+  }
+}
+
+/** Things the HUD should flag. */
+export function alerts(state) {
+  return state.conflicts.filter((x) => x.defender === 'player').map((x) => ({ id: `conflict.${x.id}`, tone: 'warn', text: `${rival(state, x.attacker)?.name ?? 'A rival'}: ${conflictDef(x.type).name.toLowerCase()}, ${x.weeksLeft} weeks left.`, app: 'rivals' }));
+}
+
+export const selectors = {
+  /**
+   * The Rivals app: `[{ id, name, founder, archetype, color, venue, blurb, active, allied, relation, valuation, share, stage,
+   * fighting, canAlly, lab: { capability, alignment } | null, moves: [{ id, name, cost, enabled, reason? }] }]` (every rival; `moves` are the
+   * attacks the player can start).
+   */
+  rivalsView(state) {
+    const c = state.company;
+    const week = c ? finance.weekOfMoney(state) : 0;
+    return state.rivals.map((r) => {
+      const def = rivalDef(r.id);
+      const fighting = state.conflicts.some((x) => x.attacker === r.id || x.defender === r.id);
+      const blocked = !c ? 'Found a company first.' : !r.active ? 'Not in your market yet.' : c.stage < UNLOCKS.rivals ? 'Pick fights once you are out of Pre-seed.' : fighting ? `You are already fighting ${r.name}.` : undefined;
+      return {
+        id: r.id, name: r.name, founder: r.founder, archetype: r.archetype, color: r.color, venue: def.venue, blurb: def.blurb,
+        active: r.active, allied: r.allied, relation: r.relation, valuation: r.valuation, share: r.share, stage: r.stage, fighting,
+        canAlly: r.active && !r.allied && !fighting && r.relation >= TUNING.allyAt,
+        lab: r.lab ? { capability: r.lab.capability, alignment: r.lab.alignment } : null,
+        moves: CONFLICTS.map((k) => {
+          const cost = Math.round(week * k.cost);
+          const reason = blocked ?? (k.type === 'hostileAcquisition' && c.stage < UNLOCKS.acquisitions ? 'Buying companies is for unicorns.' : !finance.canAfford(state, cost) ? 'Not enough cash.' : undefined);
+          return { id: k.type, name: k.name, cost, enabled: !reason, reason };
+        }),
+      };
+    });
+  },
+};
+
+export const bot = {
+  competent(state, api) {
+    for (const conflict of state.conflicts) {
+      if (conflict.defender !== 'player') continue;
+      const def = conflictDef(conflict.type);
+      const week = finance.weekOfMoney(state);
+      const option = def.counters.filter((k) => !conflict.tried.includes(k.id)).sort((a, b) => b.odds - a.odds)[0];
+      if (option && finance.canAfford(state, option.costWeeks * week * 4)) api.act({ type: 'rival/counter', conflict: conflict.id, counter: option.id });
+    }
+  },
+};

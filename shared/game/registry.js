@@ -60,7 +60,7 @@ export function system(id) {
  * owner `coreOwner` and clash with system keys just the same.
  *
  * Tables in use: `actions`, `choiceHandlers`, `duelHandlers`, `duelKinds`, `effects`,
- * `conditions`, `selectors`, `unlocks`, `headlines`.
+ * `conditions`, `selectors`, `unlocks`, `apps`.
  * @returns {Map<string, { value: any, owner: string }>}
  */
 export function table(name, core = null, coreOwner = 'core') {
@@ -84,7 +84,8 @@ export function table(name, core = null, coreOwner = 'core') {
 /**
  * Every system's export `name` when it is a list (or a function returning a list is NOT called
  * here): the lists joined in registry order as `{ value, owner }`.
- * Lists in use: `venueActivities`, `happenings`.
+ * Lists in use: `venueActivities`, `happenings`, `events` (deck entries, see EventDef), `tips`
+ * (Nova's tips, see data/nova.js).
  */
 export function listOf(name) {
   return once(`[]${name}`, () => {
@@ -101,10 +102,33 @@ export function listOf(name) {
 
 /**
  * Every system that exports a function called `name`, in registry order: `[{ fn, owner }]`.
- * Hooks in use: `alerts(state)`, `setup(state, stage, options)`, `unlocksApps(state)`.
+ * Hooks in use: `alerts(state)`, `setup(state, stage, options)`.
  */
 export function hooks(name) {
   return once(`()${name}`, () => modules().filter((mod) => typeof mod[name] === 'function').map((mod) => ({ fn: mod[name], owner: mod.id })));
+}
+
+/**
+ * Every system's export `name` when it is an object of lists (`{ key: [item, …] }`): the lists
+ * joined per key, `core` first, as a Map `key → item[]`. Several modules may add to one key.
+ * In use: `headlines` (happening type → Headline[], see data/news.js).
+ */
+export function listsOf(name, core = null) {
+  return once(`{}${name}`, () => {
+    const map = new Map();
+    const add = (key, items, owner) => {
+      if (!Array.isArray(items)) throw new Error(`${owner}: the ${name} entry "${key}" must be a list`);
+      map.set(key, [...(map.get(key) ?? []), ...items]);
+    };
+    for (const [key, items] of Object.entries(core ?? {})) add(key, items, 'core');
+    for (const mod of modules()) {
+      const part = mod[name];
+      if (part == null) continue;
+      if (typeof part !== 'object' || Array.isArray(part)) throw new Error(`${mod.id}: the export "${name}" must be an object of lists`);
+      for (const [key, items] of Object.entries(part)) add(key, items, mod.id);
+    }
+    return map;
+  });
 }
 
 /** Every venue activity (see VenueActivity in types.js), keyed by id. Two activities with one id throw. */
