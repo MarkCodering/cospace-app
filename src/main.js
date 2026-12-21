@@ -29,10 +29,10 @@ const SEAT_REACH = 1.15;
 const COUCH_VIEW = { alpha: -Math.PI / 2, beta: 1.37, radius: 5.4 };
 
 const ERRORS = {
-  'bad-code': 'That invitation code does not match any room. Check it with whoever invited you.',
-  'room-full': 'That room is full right now. Try again in a bit.',
+  'bad-code': 'That city code does not match any city. Check it with whoever invited you.',
+  'room-full': 'That city is full right now. Try again in a bit.',
   'rate-limited': 'Too many wrong codes. Wait a minute, then try again.',
-  'create-disabled': 'New rooms are switched off on this server. Ask the host for an invitation code.',
+  'create-disabled': 'Founding new cities is switched off on this server. Ask the host for a city code.',
 };
 
 // ---------------------------------------------------------------- boot ---
@@ -53,7 +53,7 @@ try {
   monitor.setClock(() => sky.clock());
 } catch (err) {
   console.error(err);
-  ui.fatal('CoSpace needs WebGL 2 to draw the house, and this browser would not start it.');
+  ui.fatal('Rise of Unicorns needs WebGL 2 to draw the city, and this browser would not start it.');
   throw err;
 }
 const { scene, engine, camera } = stage;
@@ -70,7 +70,10 @@ buildBay(stage, sky)
     bayWorld = bay;
     attachCity({ bay, map, drive });
   })
-  .catch((err) => console.warn('[cospace] Using fallback landscape', err));
+  .catch((err) => {
+    console.warn('[cospace] Using fallback landscape', err);
+    gameHook('cityFailed', err); // travel falls back to rides without the 3D city
+  });
 
 /** Hand the loaded city to the game. Kept apart so a game fault is never reported as a missing city. */
 function attachCity(city) {
@@ -293,7 +296,7 @@ net.on('error', ({ reason }) => {
   if (room) {
     // We were inside and tried to get back in after a dropped connection.
     reconnecting = false;
-    ui.toast('Could not get back into the room. Taking you to the door…', 2500);
+    ui.toast('Could not get back into the city. Taking you to the lobby…', 2500);
     setTimeout(() => location.assign(location.pathname), 2500);
     return;
   }
@@ -345,7 +348,7 @@ net.on('joined', (msg) => {
   if (rejoin) {
     reconnecting = false;
     lastSent = null; // push our position to everyone again
-    ui.toast('Back in the room');
+    ui.toast('Back in the city');
     if (hadMic) setMic(true); // a dropped connection should not mute you
     gameHook('enterCity', city);
     return;
@@ -355,7 +358,7 @@ net.on('joined', (msg) => {
   ui.chatSystem(
     msg.peers.length
       ? `You joined ${msg.roomName}. ${msg.peers.length === 1 ? `${msg.peers[0].name} is here.` : `${msg.peers.length} others are here.`}`
-      : `Welcome to ${msg.roomName}. Share the code ${msg.code} to bring friends in.`,
+      : `Welcome to ${msg.roomName}. Share the city code ${msg.code} to bring other founders in.`,
   );
   announceSky(msg.sky, msg.you.name);
   if (tv.item) ui.chatSystem(`The TV is on: ${tv.view().title}.`);
@@ -589,9 +592,9 @@ ui.initHud({
     const link = `${location.origin}${location.pathname}?code=${room.code}`;
     try {
       await navigator.clipboard.writeText(link);
-      ui.toast('Invite link copied. Send it to a friend.');
+      ui.toast('Invite link copied. Send it to another founder.');
     } catch {
-      ui.toast(`Invitation code: ${room.code}`, 6000);
+      ui.toast(`City code: ${room.code}`, 6000);
     }
   },
 

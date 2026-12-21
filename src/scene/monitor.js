@@ -46,7 +46,7 @@ export class Monitor {
     this.tv = false; // the TV has something on (and nobody is presenting over it)
     this.tvPlaying = false;
     this.clock = 0;
-    this.info = { roomName: 'CoSpace', code: '', people: [] };
+    this.info = { roomName: 'San Venturo Bay', code: '', people: [] };
     this.video = null;
     this.videoTexture = null;
     this.presenterName = '';
@@ -348,13 +348,17 @@ export class Monitor {
     drawMark(ctx, 92, 70, 96, '#e9f1ff', '#6aa8ff');
     ctx.fillStyle = '#f2f6ff';
     ctx.font = `600 62px ${SANS}`;
-    ctx.fillText('Mindify AI', 214, 142);
-    const brand = ctx.measureText('Mindify AI').width;
+    ctx.fillText('Rise of Unicorns', 214, 126);
+    const brand = ctx.measureText('Rise of Unicorns').width;
     ctx.fillStyle = 'rgba(210,225,255,0.45)';
-    ctx.fillRect(214 + brand + 26, 92, 2, 60);
+    ctx.fillRect(214 + brand + 26, 76, 2, 60);
     ctx.fillStyle = 'rgba(225,235,255,0.92)';
     ctx.font = `300 62px ${SANS}`;
-    ctx.fillText('Astra', 214 + brand + 54, 142);
+    ctx.fillText('Race to Singularity', 214 + brand + 54, 126, w - 96 - (214 + brand + 54));
+    // The studio credit, small, under the title.
+    ctx.fillStyle = 'rgba(215,228,255,0.6)';
+    ctx.font = `500 26px ${SANS}`;
+    ctx.fillText('A Mindify AI game', 216, 166);
 
     ctx.fillStyle = '#f2f6ff';
     ctx.font = `300 190px ${SANS}`;
@@ -407,13 +411,13 @@ export class Monitor {
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(215,228,255,0.75)';
       ctx.font = `600 25px ${SANS}`;
-      ctx.fillText('Invitation code', bx + 210, 306);
+      ctx.fillText('City code', bx + 210, 306);
       ctx.fillStyle = '#f2f6ff';
       ctx.font = `600 88px "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace`;
       ctx.fillText(this.info.code, bx + 210, 410, 380);
       ctx.fillStyle = 'rgba(215,228,255,0.65)';
       ctx.font = `400 23px ${SANS}`;
-      ctx.fillText('Share it to bring friends in', bx + 210, 456);
+      ctx.fillText('Share it to bring founders in', bx + 210, 456);
       ctx.textAlign = 'left';
     }
 

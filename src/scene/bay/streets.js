@@ -34,7 +34,7 @@ function trim(points, trimStart, trimEnd) {
 }
 
 function markings(ctx, {points, name, a, b, width, length, oneWay}) {
-  if (name === 'CoSpace Drive') return;
+  if (name === "Ray's Drive") return;
   const painted = width >= 4.2;
   const start = a.junction ? a.radius+(painted?4.8:1.5) : 0;
   const end = b.junction ? b.radius+(painted?4.8:1.5) : 0;
