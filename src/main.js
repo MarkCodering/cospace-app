@@ -10,6 +10,7 @@ import { Monitor } from './scene/monitor.js';
 import { Sky } from './scene/sky.js';
 import { buildBay } from './scene/bay/index.js';
 import { initMap } from './map.js';
+import { initDrive } from './driving/index.js';
 import { Avatar, lerpAngle } from './scene/avatar.js';
 import { SEATS, MONITOR, resolveCollisions, floorHeight } from './scene/layout.js';
 import { Controls } from './controls.js';
@@ -57,8 +58,12 @@ try {
 const { scene, engine, camera } = stage;
 const controls = new Controls(scene, document.getElementById('joystick'));
 const net = new Net();
+let drive;
 buildBay(stage, sky)
-  .then(() => initMap(stage, controls))
+  .then((bay) => {
+    const map = initMap(stage, controls);
+    drive = initDrive(stage, controls, house, bay, map);
+  })
   .catch((err) => console.warn('[cospace] Using fallback landscape', err));
 
 /** @type {{ id: string, code: string, roomName: string, me: Avatar, peers: Map<string, {avatar: Avatar, name: string, color: string, mic: boolean}>, rtc: Rtc, presenter: {id: string, streamId: string} | null } | null} */
@@ -705,4 +710,4 @@ function watchPerformance() {
 }
 
 // Handy when poking at the app from the console.
-window.cospace = { stage, house, monitor, sky, tv, get room() { return room; } };
+window.cospace = { stage, house, monitor, sky, tv, get room() { return room; }, get drive() { return drive; } };
