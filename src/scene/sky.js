@@ -21,6 +21,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 
 import { sunPosition, moonPosition, celestialFrame, direction, placeForZone, sunTimes, zoneOffset } from '../../shared/sky.js';
 import { rng } from './textures.js';
+import { houseDirection } from './bay/projection.js';
 
 const DEG = Math.PI / 180;
 const DAY_MS = 86_400_000;
@@ -145,6 +146,7 @@ varying vec3 vDir;
 void main(void) {
   vDir = position;
   gl_Position = worldViewProjection * vec4(position, 1.0);
+  gl_Position.z = gl_Position.w;
 }`;
 
 Effect.ShadersStore.cospaceSkyFragmentShader = `
@@ -163,6 +165,8 @@ uniform float stars;
 uniform float moonGlow;
 uniform vec3 pole;
 uniform vec3 meridian;
+uniform vec3 east;
+uniform float mapped;
 uniform float sidereal;
 uniform vec3 cloudShade;
 uniform vec3 cloudLit;
@@ -192,7 +196,7 @@ void main(void) {
 
   // Stars where they really are, turning about the pole through the night.
   if (stars > 0.001) {
-    float h = atan(-d.x, dot(d, meridian));
+    float h = atan(-dot(d, east), dot(d, meridian));
     float dec = asin(clamp(dot(d, pole), -1.0, 1.0));
     float ra = sidereal - h;
     vec3 s = texture2D(starMap, vec2(fract(ra / (2.0 * PI)), dec / PI + 0.5)).rgb;
@@ -226,11 +230,11 @@ void main(void) {
   }
 
   // Below the horizon there is only the plain, lost in haze.
-  col = mix(col, ground, smoothstep(0.0, -0.04, e));
+  col = mix(col, ground, 1.0 - smoothstep(-0.04, 0.0, e));
 
   // Two ridges of hills, the near one darker, and the town at their feet.
   float v = (e + 5.0 * PI / 180.0) / (20.0 * PI / 180.0);
-  if (v > 0.0 && v < 1.0) {
+  if (mapped < 0.5 && v > 0.0 && v < 1.0) {
     vec3 land = texture2D(landMap, vec2(az / (2.0 * PI) + 0.5, v)).rgb;
     col = mix(col, farHill, land.r);
     col = mix(col, nearHill, land.g);
@@ -467,10 +471,12 @@ export class Sky {
     const sphere = CreateSphere('sky', { diameter: 520, segments: 32, sideOrientation: Mesh.BACKSIDE }, this.scene);
     this.material = new ShaderMaterial('sky', this.scene, 'cospaceSky', {
       attributes: ['position'],
-      uniforms: ['worldViewProjection', 'zenith', 'horizon', 'sunside', 'ground', 'sunDir', 'moonDir', 'sunDisc', 'glowColor', 'glow', 'stars', 'moonGlow', 'pole', 'meridian', 'sidereal', 'cloudShade', 'cloudLit', 'clouds', 'farHill', 'nearHill', 'town'],
+      uniforms: ['worldViewProjection', 'zenith', 'horizon', 'sunside', 'ground', 'sunDir', 'moonDir', 'sunDisc', 'glowColor', 'glow', 'stars', 'moonGlow', 'pole', 'meridian', 'east', 'mapped', 'sidereal', 'cloudShade', 'cloudLit', 'clouds', 'farHill', 'nearHill', 'town'],
       samplers: ['starMap', 'cloudMap', 'landMap'],
     });
     this.material.backFaceCulling = false;
+    this.material.setVector3('east', new Vector3(...houseDirection([1, 0, 0])));
+    this.material.setFloat('mapped', 0);
     this.material.setTexture('starMap', starMap(this.scene));
     this.material.setTexture('cloudMap', cloudMap(this.scene));
     this.material.setTexture('landMap', landMap(this.scene));
@@ -546,8 +552,8 @@ export class Sky {
     const [zenith, horizon, sunside] = skyAt(alt).slice(1);
     Object.assign(look, { zenith, horizon, sunside, alt });
     look.ground = look.fog;
-    look.sunDir = direction(sun);
-    look.moonDir = direction(moon);
+    look.sunDir = houseDirection(direction(sun));
+    look.moonDir = houseDirection(direction(moon));
     const frame = celestialFrame(ms, lat, lon);
     look.sidereal = frame.sidereal;
     look.latitude = frame.latitude;
@@ -570,7 +576,7 @@ export class Sky {
     const from = bySun ? sun : moon;
     // Never lower than 24 degrees: grazing light would stretch the shadows across the county.
     const lightDir = direction({ altitude: Math.max(from.altitude, 24 * DEG), azimuth: from.azimuth });
-    look.lightDir = lightDir.map((v) => -v);
+    look.lightDir = houseDirection(lightDir).map((v) => -v);
     look.lightI = bySun ? sunI : moonI;
     look.lightColor = bySun ? sunColor : [0.62, 0.72, 1];
     if (!bySun && moonI < 0.04) {
@@ -612,10 +618,10 @@ export class Sky {
       const l = Math.hypot(a[0], a[1], a[2]) || 1;
       return v3(a.map((x) => x / l));
     };
-    m.setColor3('zenith', c3(look.zenith));
-    m.setColor3('horizon', c3(look.horizon));
-    m.setColor3('sunside', c3(look.sunside));
-    m.setColor3('ground', c3(look.ground));
+    m.setColor3('zenith', c3(look.zenith).toLinearSpace());
+    m.setColor3('horizon', c3(look.horizon).toLinearSpace());
+    m.setColor3('sunside', c3(look.sunside).toLinearSpace());
+    m.setColor3('ground', c3(look.ground).toLinearSpace());
     m.setVector3('sunDir', norm(look.sunDir));
     m.setVector3('moonDir', norm(look.moonDir));
     m.setColor3('sunDisc', c3(look.sunDisc));
@@ -624,14 +630,14 @@ export class Sky {
     m.setFloat('stars', look.stars);
     m.setFloat('moonGlow', look.moonGlow);
     const phi = look.latitude;
-    m.setVector3('pole', new Vector3(0, Math.sin(phi), Math.cos(phi)));
-    m.setVector3('meridian', new Vector3(0, Math.cos(phi), -Math.sin(phi)));
+    m.setVector3('pole', v3(houseDirection([0, Math.sin(phi), Math.cos(phi)])));
+    m.setVector3('meridian', v3(houseDirection([0, Math.cos(phi), -Math.sin(phi)])));
     m.setFloat('sidereal', look.sidereal);
-    m.setColor3('cloudShade', c3(look.cloudShade));
-    m.setColor3('cloudLit', c3(look.cloudLit));
+    m.setColor3('cloudShade', c3(look.cloudShade).toLinearSpace());
+    m.setColor3('cloudLit', c3(look.cloudLit).toLinearSpace());
     m.setFloat('clouds', look.clouds);
-    m.setColor3('farHill', c3(look.farHill));
-    m.setColor3('nearHill', c3(look.nearHill));
+    m.setColor3('farHill', c3(look.farHill).toLinearSpace());
+    m.setColor3('nearHill', c3(look.nearHill).toLinearSpace());
     m.setFloat('town', look.town);
 
     const { scene, stage, house } = this;

@@ -1329,3 +1329,245 @@ body.tv-theater .dock:focus-within {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------------------------------------------------------------- 3D map */
+.map-launch,
+#map-close,
+#map-views,
+.map-tools {
+  background: rgba(22, 17, 15, .79);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  backdrop-filter: blur(18px);
+  box-shadow: 0 4px 22px rgba(0, 0, 0, .22);
+}
+.map-launch,
+#map-close {
+  position: absolute;
+  right: clamp(20px, 3vw, 54px);
+  padding: 12px 18px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.map-launch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  bottom: calc(11vh + var(--safe-b));
+  border-radius: 100px;
+}
+.map-launch svg {
+  color: var(--amber-hot);
+}
+.map-launch:hover,
+#map-close:hover {
+  background: var(--panel-solid);
+  border-color: var(--amber);
+}
+body.mapping :is(#lobby, .bars, #hud) {
+  display: none;
+}
+body.mapping #stage {
+  cursor: grab;
+}
+body.mapping #stage:active {
+  cursor: grabbing;
+}
+#map {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(8, 9, 16, .52), transparent 20%, transparent 77%, rgba(7, 10, 17, .6));
+}
+#map button, #map-views {
+  pointer-events: auto;
+}
+.map-title {
+  position: absolute;
+  left: clamp(20px, 3vw, 54px);
+  top: calc(26px + var(--safe-t));
+  text-shadow: 0 2px 12px rgba(0,0,0,.55);
+}
+.map-title .eyebrow {
+  margin: 0 0 3px;
+  color: var(--amber-hot);
+}
+.map-title h2 {
+  font: 500 clamp(26px, 3vw, 42px)/1 var(--serif);
+  margin: 0;
+}
+#map-close {
+  top: calc(26px + var(--safe-t));
+  border-radius: 100px;
+}
+#map-close::before {
+  content: '←';
+  margin-right: 10px;
+}
+.map-tools {
+  position: absolute;
+  display: grid;
+  top: 50%;
+  right: clamp(16px, 2.5vw, 40px);
+  transform: translateY(-50%);
+  padding: 5px;
+}
+.map-tools button, #map-views button {
+  background: none;
+  border: 0;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+}
+.map-tools button {
+  width: 42px;
+  font-size: 23px;
+}
+#map-pins[aria-pressed='true'], #map-north {
+  color: var(--amber-hot);
+}
+.map-footer {
+  position: absolute;
+  bottom: calc(20px + var(--safe-b));
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  font-size: 12px;
+  text-shadow: 0 1px 6px black;
+}
+#map-views {
+  display: flex;
+  padding: 5px;
+  gap: 3px;
+}
+#map-views button {
+  padding: 0 17px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.map-tools button:hover, #map-views button:hover {
+  background: rgba(255,255,255,.12);
+}
+#map-views button[aria-pressed='true'] {
+  background: var(--amber-hot);
+  color: #2a1408;
+}
+.map-source {
+  position: absolute;
+  bottom: calc(16px + var(--safe-b));
+  left: 22px;
+  font-size: 11px;
+  color: var(--ink-soft);
+  text-shadow: 0 1px 4px #000;
+}
+#map-labels span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  white-space: nowrap;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(9,15,25,.72);
+  box-shadow: 0 3px 12px rgba(0,0,0,.16);
+  margin-top: -29px;
+}
+#map-labels span:first-child {
+  background: var(--amber-hot);
+  color: #2a1408;
+}
+#map-labels span::after,
+#map-labels span::before {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 1px;
+  height: 29px;
+  background: var(--ink);
+  box-shadow: 0 1px 3px rgba(0,0,0,.5);
+}
+#map-labels span::after {
+  width: 6px;
+  height: 6px;
+  margin: 26px 0 0 -2.5px;
+  border-radius: 50%;
+  background: var(--amber-hot);
+}
+@media (max-width: 970px), (pointer: coarse) {
+  .map-footer span {
+    display: none;
+  }
+  .map-source {
+    bottom: calc(4px + var(--safe-b));
+    left: 0;
+    text-align: center;
+    width: 100%;
+    font-size: 10px;
+  }
+  .map-footer {
+    bottom: calc(24px + var(--safe-b));
+  }
+}
+@media (max-width: 900px) {
+  .dock > button {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 760px) {
+  .map-launch {
+    position: fixed;
+    top: calc(14px + var(--safe-t));
+    right: 16px;
+    bottom: auto;
+    font-size: 12px;
+    padding: 9px 14px;
+  }
+  #map-close {
+    top: calc(20px + var(--safe-t));
+    font-size: 12px;
+    padding: 11px;
+    right: 12px;
+  }
+  #map-close::before {
+    margin-right: 6px;
+  }
+  .map-title {
+    left: 16px;
+    top: calc(18px + var(--safe-t));
+  }
+  .map-title h2 {
+    font-size: clamp(20px, 5.9vw, 25px);
+  }
+  .map-title .eyebrow {
+    font-size: 10px;
+  }
+  #map-views {
+    max-width: calc(100vw - 16px);
+    gap: 1px;
+  }
+  #map-views button {
+    font-size: clamp(10px, 3.05vw, 14px);
+    padding-inline: clamp(5px, 1.9vw, 14px);
+    white-space: nowrap;
+  }
+  .map-tools {
+    right: 10px;
+  }
+  .map-tools button {
+    width: 38px;
+  }
+  .dock {
+    gap: 3px;
+    padding: 5px;
+    left: 8px;
+    right: 8px;
+  }
+  .dock > button {
+    padding: 0 8px;
+  }
+}

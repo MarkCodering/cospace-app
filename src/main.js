@@ -8,6 +8,8 @@ import { createStage } from './scene/stage.js';
 import { buildHouse } from './scene/house.js';
 import { Monitor } from './scene/monitor.js';
 import { Sky } from './scene/sky.js';
+import { buildBay } from './scene/bay/index.js';
+import { initMap } from './map.js';
 import { Avatar, lerpAngle } from './scene/avatar.js';
 import { SEATS, MONITOR, resolveCollisions, floorHeight } from './scene/layout.js';
 import { Controls } from './controls.js';
@@ -55,6 +57,9 @@ try {
 const { scene, engine, camera } = stage;
 const controls = new Controls(scene, document.getElementById('joystick'));
 const net = new Net();
+buildBay(stage, sky)
+  .then(() => initMap(stage, controls))
+  .catch((err) => console.warn('[cospace] Using fallback landscape', err));
 
 /** @type {{ id: string, code: string, roomName: string, me: Avatar, peers: Map<string, {avatar: Avatar, name: string, color: string, mic: boolean}>, rtc: Rtc, presenter: {id: string, streamId: string} | null } | null} */
 let room = null;

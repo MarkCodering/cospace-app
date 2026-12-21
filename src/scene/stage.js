@@ -42,7 +42,7 @@ export function createStage(canvas, quality = 'auto') {
   const camera = new ArcRotateCamera('camera', LOBBY_VIEW.alpha, LOBBY_VIEW.beta, LOBBY_VIEW.radius, LOBBY_VIEW.target.clone(), scene);
   camera.fov = 0.92;
   camera.minZ = 0.08;
-  camera.maxZ = 320;
+  camera.maxZ = 55000;
   camera.lowerRadiusLimit = 1.6;
   camera.upperRadiusLimit = 16;
   camera.lowerBetaLimit = 0.5;
@@ -64,34 +64,31 @@ export function createStage(canvas, quality = 'auto') {
   // Threshold sits just above a full-white shared screen (see Monitor), so documents
   // on the big screen stay crisp while the strips of light and the sky still bloom.
   pipeline.bloomThreshold = 1.15;
-  pipeline.bloomWeight = 0.55;
+  pipeline.bloomWeight = 0.33;
   pipeline.bloomKernel = 72;
   pipeline.bloomScale = 0.5;
-  pipeline.chromaticAberrationEnabled = true;
-  pipeline.chromaticAberration.aberrationAmount = 5;
-  pipeline.chromaticAberration.radialIntensity = 0.9;
   pipeline.grainEnabled = true;
-  pipeline.grain.intensity = 6;
+  pipeline.grain.intensity = 1.5;
   pipeline.grain.animated = true;
 
   const ip = pipeline.imageProcessing;
   ip.toneMappingEnabled = true;
   ip.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
   ip.exposure = 1.4;
-  ip.contrast = 1.16;
+  ip.contrast = 1.07;
   ip.vignetteEnabled = true;
-  ip.vignetteWeight = 2.2;
+  ip.vignetteWeight = 1.4;
   ip.vignetteStretch = 0.4;
   ip.vignetteColor = new Color4(0.03, 0.01, 0.06, 1);
   ip.vignetteBlendMode = ImageProcessingConfiguration.VIGNETTEMODE_MULTIPLY;
   const curves = new ColorCurves();
-  curves.globalSaturation = 16;
+  curves.globalSaturation = 4;
   curves.highlightsHue = 30;
-  curves.highlightsDensity = 30;
-  curves.highlightsSaturation = 16;
+  curves.highlightsDensity = 10;
+  curves.highlightsSaturation = 4;
   curves.shadowsHue = 262;
   curves.shadowsDensity = 30;
-  curves.shadowsSaturation = 14;
+  curves.shadowsSaturation = 3;
   ip.colorCurvesEnabled = true;
   ip.colorCurves = curves;
 
@@ -163,7 +160,7 @@ export function createStage(canvas, quality = 'auto') {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
     stage.time += dt;
 
-    if (stage.mode === 'free') return; // debugging: leave the camera alone
+    if (stage.mode === 'free' || stage.mode === 'map') return;
 
     if (stage.mode === 'lobby') {
       // A slow, breathing drift while people are at the door.
@@ -248,7 +245,6 @@ export function createStage(canvas, quality = 'auto') {
     }
     if (stage.qualityTier <= 2) {
       stage.qualityTier = 2;
-      pipeline.chromaticAberrationEnabled = false;
       pipeline.samples = 1;
       engine.setHardwareScalingLevel(1);
       return true;

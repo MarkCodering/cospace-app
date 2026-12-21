@@ -22,6 +22,7 @@ import * as L from './layout.js';
 import * as T from './textures.js';
 import { Builder, makeMaterials, unlit, scaleUVs } from './builder.js';
 import { furnish } from './rooms.js';
+import { makeVehicle } from './vehicle.js';
 
 const Y1 = L.LEVEL_H; // upstairs floor
 const { x0: X0, x1: X1, z0: Z0, z1: Z1, ceil: CEIL, top: TOP, balcony: BALCONY, roofX1: ROOF_X1 } = L.HOUSE;
@@ -268,8 +269,8 @@ function buildGrounds(b, m, scene) {
   b.zone = 'outside';
 
   // Lawn to the horizon, and the wet stone forecourt in front of the house.
-  const lawn = CreateDisc('lawn', { radius: 130, tessellation: 48 }, scene);
-  scaleUVs(lawn, 90, 90);
+  const lawn = CreateDisc('lawn', { radius: 21, tessellation: 64 }, scene);
+  scaleUVs(lawn, 17, 17);
   lawn.rotation.x = Math.PI / 2;
   lawn.position.y = -0.03;
   lawn.material = m.grass;
@@ -278,10 +279,13 @@ function buildGrounds(b, m, scene) {
   lawn.metadata = { zone: 'outside' };
   lawn.freezeWorldMatrix();
   b.floor(-9.4, 17.4, -13.9, Z0, 0, m.paving, 2.4);
+  b.floor(9.84, 14.96, -18.6, -13.9, 0, m.paving, 2.4);
   b.floor(X1 + 0.3, 17.4, Z0, Z1, 0, m.paving, 2.4);
   // A kerb of light where the forecourt meets the grass, and along the foot of the house.
-  b.slab(-9.4, 17.4, 0, 0.05, -13.98, -13.9, m.concreteDark, { cast: false });
-  b.slab(-9.3, 17.3, 0.02, 0.035, -13.89, -13.86, m.led, { cast: false, receive: false });
+  for (const [a,c] of [[-9.4,9.84],[14.96,17.4]]) {
+    b.slab(a, c, 0, 0.05, -13.98, -13.9, m.concreteDark, { cast: false });
+    b.slab(a+.1, c-.1, 0.02, 0.035, -13.89, -13.86, m.led, { cast: false, receive: false });
+  }
   b.slab(-8.6, 15, 0.005, 0.02, Z0 - 0.2, Z0 - 0.17, m.led, { cast: false, receive: false });
 
   // Patio: a timber deck under a slatted pergola.
@@ -323,7 +327,7 @@ function buildGrounds(b, m, scene) {
     else shrub(b, m, x, z, 1 + rand(), rand);
   }
   for (let x = -15; x < -9.8; x += 1.1) shrub(b, m, x, -10.5 - rand() * 0.5, 0.9 + rand() * 0.5, rand);
-  for (let x = -9; x < 16; x += 1.6) shrub(b, m, x, -14.7 - rand(), 1 + rand() * 0.8, rand);
+  for (let x = -9; x < 16; x += 1.6) if (x<9 || x>15) shrub(b, m, x, -14.7 - rand(), 1 + rand() * 0.8, rand);
 }
 
 /** Lettering and marks: lit, see-through planes fixed to walls. */
@@ -551,5 +555,7 @@ export function buildHouse(scene) {
   };
   apply();
 
-  return { ...lights, materials: m, setMood, setDaylight, lightPerson, adopt, picks };
+  const house = { ...lights, materials: m, setMood, setDaylight, lightPerson, adopt, picks };
+  house.vehicle = makeVehicle(scene,house);
+  return house;
 }

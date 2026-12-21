@@ -441,7 +441,7 @@ export function initHud(actions) {
   $('prompt').addEventListener('click', () => actions.sit());
 
   window.addEventListener('keydown', (event) => {
-    if (!document.body.classList.contains('in-room')) return;
+    if (!document.body.classList.contains('in-room') || document.body.classList.contains('mapping')) return;
     const typing = event.target instanceof HTMLInputElement && event.target.type !== 'range';
     if (event.key === 'Escape') {
       if (theater.isOpen) theater.close();
@@ -455,7 +455,7 @@ export function initHud(actions) {
     }
     if (typing || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
     const key = event.key.toLowerCase();
-    if (key === 'enter') {
+    if (key === 'enter' && !(event.target instanceof HTMLButtonElement)) {
       event.preventDefault();
       input.focus();
     } else if (key === 'e') actions.sit();

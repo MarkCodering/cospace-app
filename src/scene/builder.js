@@ -105,7 +105,7 @@ export class Builder {
   }
 
   /** Merge everything. Returns the merged meshes; each carries its zone in metadata. */
-  finalize(shadow) {
+  finalize(shadow, movingParent = null) {
     const groups = new Map();
     for (const s of this.statics) {
       const key = `${s.mesh.material.uniqueId}|${s.cast}|${s.receive}|${s.zone}`;
@@ -126,9 +126,13 @@ export class Builder {
       merged.receiveShadows = g.receive;
       merged.isPickable = false;
       merged.metadata = { zone: g.zone };
-      if (g.cast) shadow.addShadowCaster(merged);
-      merged.freezeWorldMatrix();
-      merged.doNotSyncBoundingInfo = true;
+      if (g.cast) shadow?.addShadowCaster(merged);
+      if (movingParent) {
+        merged.parent = movingParent;
+      } else {
+        merged.freezeWorldMatrix();
+        merged.doNotSyncBoundingInfo = true;
+      }
       out.push(merged);
     }
     for (const node of this.nodes) node.dispose();

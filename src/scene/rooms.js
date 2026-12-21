@@ -330,25 +330,7 @@ function garage(b, m, scene) {
   b.zone = 'garage';
   const { CAR, BIKE, MAKER_BENCH: W, MAKER_ISLAND: I } = L;
 
-  // The car: an electric SUV, nose to the street.
-  const c = b.group(CAR.x, 0, CAR.z, Math.PI);
-  const co = { parent: c };
-  b.box(1.94, 0.56, 4.56, 0, 0.66, 0, m.paint, co);
-  b.box(1.9, 0.2, 4.3, 0, 0.3, 0, m.black, co);
-  b.box(1.9, 0.1, 1.2, 0, 0.92, 1.66, m.paint, { parent: c, rot: [0.1, 0, 0] }); // bonnet
-  b.box(1.7, 0.5, 2.3, 0, 1.2, -0.35, m.tint, co);
-  b.box(1.7, 0.6, 0.06, 0, 1.2, 0.95, m.tint, { parent: c, rot: [-0.95, 0, 0] });
-  b.box(1.7, 0.56, 0.06, 0, 1.18, -1.62, m.tint, { parent: c, rot: [0.6, 0, 0] });
-  b.box(1.72, 0.06, 2.25, 0, 1.47, -0.4, m.paint, co);
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1.45, 1.45]) {
-      b.cyl(0.74, 0.74, 0.26, sx * 0.86, 0.37, sz, m.rubber, { parent: c, rot: [0, 0, Math.PI / 2], tess: 20 });
-      b.cyl(0.46, 0.46, 0.27, sx * 0.865, 0.37, sz, m.chrome, { parent: c, rot: [0, 0, Math.PI / 2], tess: 10 });
-    }
-    b.box(0.5, 0.05, 0.03, sx * 0.62, 0.8, 2.285, m.white, { parent: c, cast: false, receive: false });
-    b.box(0.08, 0.16, 0.1, sx * 1.0, 1.0, 0.75, m.paint, co); // mirrors
-  }
-  b.box(1.8, 0.035, 0.03, 0, 0.84, -2.285, m.red, { parent: c, cast: false, receive: false });
+  // The movable car is built in vehicle.js.
   // Charger on the wall, and the cable to the car.
   const wx = L.ROOMS.hall[1] + 0.13;
   b.box(0.1, 0.5, 0.32, wx + 0.05, 1.3, -1.0, m.cream);
