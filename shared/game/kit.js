@@ -41,6 +41,22 @@ export function num(value, fallback = 0) {
 // ------------------------------------------------------------------- ids ---
 
 /** A unique id like "ev12" from the counter kept in the state. */
+/**
+ * Drop every `undefined` field of a plain value, in place and all the way down, so that what is
+ * stored in the state is exactly what JSON would keep. Returns the value.
+ */
+export function prune(value) {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) value[i] = value[i] === undefined ? null : prune(value[i]);
+  } else if (value && typeof value === 'object') {
+    for (const key of Object.keys(value)) {
+      if (value[key] === undefined) delete value[key];
+      else prune(value[key]);
+    }
+  }
+  return value;
+}
+
 export function id(state, prefix = 'id') {
   state.ids = (state.ids ?? 0) + 1;
   return `${prefix}${state.ids}`;
@@ -85,7 +101,7 @@ export function world(state, change, data = {}) {
  * @returns {import('./types.js').ModalSpec} the stored modal (with its id)
  */
 export function raise(state, modal) {
-  const pending = {
+  const pending = prune({
     type: 'event',
     title: '',
     body: '',
@@ -93,7 +109,7 @@ export function raise(state, modal) {
     id: modal.id ?? id(state, 'm'),
     week: state.week,
     choices: modal.choices?.length ? modal.choices : [{ id: 'ok', label: 'OK' }],
-  };
+  });
   state.events.pending.push(pending);
   emit(state, { kind: 'modal', modal: pending });
   return pending;
@@ -113,7 +129,7 @@ export function dismiss(state, handler) {
 
 /** Show a modal that only informs (one "OK", nothing to decide). It is not kept in the state. */
 export function show(state, modal) {
-  const spec = { type: 'result', title: '', body: '', ...modal, id: modal.id ?? id(state, 'm'), choices: modal.choices ?? [{ id: 'ok', label: 'OK' }] };
+  const spec = prune({ type: 'result', title: '', body: '', ...modal, id: modal.id ?? id(state, 'm'), choices: modal.choices ?? [{ id: 'ok', label: 'OK' }] });
   emit(state, { kind: 'modal', modal: spec });
   return spec;
 }

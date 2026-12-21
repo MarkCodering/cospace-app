@@ -347,21 +347,21 @@ export function slowLab(state, rivalId, weeks) {
 function startMove(state, action) {
   const c = state.company;
   const r = rival(state, action.rival);
-  const def = conflictDef(action.type);
-  if (!CONFLICT_TYPES.includes(action.type) || !def) return fail('That is not a competitive move.');
+  const def = conflictDef(action.move);
+  if (!CONFLICT_TYPES.includes(action.move) || !def) return fail('That is not a competitive move.');
   if (!r || !r.active) return fail('You have no rival by that name yet.');
   if (c.stage < UNLOCKS.rivals) return fail('Pick fights once you are out of Pre-seed.');
-  if (action.type === 'hostileAcquisition' && c.stage < UNLOCKS.acquisitions) return fail('Buying companies is for unicorns.');
+  if (action.move === 'hostileAcquisition' && c.stage < UNLOCKS.acquisitions) return fail('Buying companies is for unicorns.');
   if (state.conflicts.some((x) => x.attacker === r.id || x.defender === r.id)) return fail(`You are already fighting ${r.name}.`);
   if (state.conflicts.length >= TUNING.maxConflicts + 1) return fail('You are fighting on enough fronts already.');
   const cost = Math.round(finance.weekOfMoney(state) * def.cost);
   if (!finance.spend(state, cost, 'marketing')) return fail(`A ${def.name.toLowerCase()} costs ${money(cost)} to start.`);
-  const conflict = startConflict(state, { type: action.type, attacker: 'player', defender: r.id, weeks: Math.ceil(def.weeks / 2) });
+  const conflict = startConflict(state, { type: action.move, attacker: 'player', defender: r.id, weeks: Math.ceil(def.weeks / 2) });
   r.relation = round(clamp(r.relation + TUNING.attack.relation, -100, 100), 1);
   r.allied = false;
-  remember(r, state, 'attacked', { type: action.type });
-  if (action.type === 'talentPoach') scrutiny.addScrutiny(state, TUNING.attack.scrutiny, 'poaching');
-  if (action.type === 'priceWar') scrutiny.addScrutiny(state, TUNING.attack.scrutiny / 2, 'priceWar');
+  remember(r, state, 'attacked', { type: action.move });
+  if (action.move === 'talentPoach') scrutiny.addScrutiny(state, TUNING.attack.scrutiny, 'poaching');
+  if (action.move === 'priceWar') scrutiny.addScrutiny(state, TUNING.attack.scrutiny / 2, 'priceWar');
   return ok({ conflict: conflict.id, cost });
 }
 
@@ -403,7 +403,7 @@ function ally(state, action) {
 }
 
 export const actions = {
-  /** `rival/startMove { rival, type }`: start one of the eight moves against a rival. */
+  /** `rival/startMove { rival, move }`: start one of the eight moves (a CONFLICT_TYPES id) against a rival. */
   'rival/startMove': startMove,
   /** `rival/counter { conflict, counter }`: answer a move with one of its counters. */
   'rival/counter': counter,

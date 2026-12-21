@@ -56,8 +56,8 @@ function clip(value, max) {
 
 /** A finite number inside [min, max], or null. */
 function number(value, min, max) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-  return Math.max(min, Math.min(max, value));
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) return null;
+  return value;
 }
 
 /**
