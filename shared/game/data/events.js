@@ -2,6 +2,8 @@
 // events builder replaces it with the full deck of 50+). Events are data:
 // conditions and effects use the small language of effects.js.
 
+import { BRANDS } from './brands.js';
+
 /**
  * @typedef {object} EventChoice
  * @property {string} id
@@ -61,7 +63,7 @@ export const EVENTS = [
   {
     id: 'breaking-news',
     title: 'Breaking: everyone is talking about it',
-    body: 'A trend is sweeping Chirper and it is weirdly close to what you do. The window is about a week.',
+    body: `A trend is sweeping ${BRANDS.social.name} and it is weirdly close to what you do. The window is about a week.`,
     art: 'media',
     weight: 3,
     cooldown: 26,
@@ -170,7 +172,7 @@ export const EVENTS = [
   },
   {
     id: 'press-request',
-    title: 'TechCrunchy wants a quote',
+    title: `${BRANDS.press.name} wants a quote`,
     body: 'A reporter is writing "Ten founders to watch (and three to worry about)". They would like fifteen minutes.',
     art: 'media',
     weight: 3,

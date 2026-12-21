@@ -105,6 +105,7 @@ export function onCompanyCreated(state, payload = {}) {
     built: false,
     launched: false,
     launchWeek: null,
+    desireBuilt: false,
     quality: 0,
     bugs: 0,
     features: {},
@@ -121,6 +122,7 @@ export function migrate(state) {
   if (!c) return;
   c.products ??= [];
   c.product.launchWeek ??= c.product.launched ? 0 : null;
+  c.product.desireBuilt ??= false;
   c.product.pitch ??= '';
 }
 

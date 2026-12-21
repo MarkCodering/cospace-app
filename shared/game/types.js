@@ -1,15 +1,19 @@
-// The written contract of the simulation: the shape of the state, the actions,
-// what the engine sends to the interface, and the shape of a system module.
-// There is no code here: only JSDoc types that the rest of shared/game/ and
-// the client import with `import('./types.js').GameState`.
+// The shapes of the simulation, as JSDoc typedefs. Nothing here runs: the file
+// exists so that editors, builders and reviewers have one place that says what
+// the state, the actions and the module contract look like. It is kept exactly
+// in step with the code (the tests check the lists that can be checked).
 //
-// Units, everywhere: money is plain dollars (numbers), time is whole weeks
-// since the start of the career (week 0 = Y1 Q1 W1), percentages run 0..100
-// unless a field says "fraction" (0..1). The state is plain JSON: no classes,
-// no undefined, no NaN, no dates.
+// The state is ONE plain object: numbers, strings, booleans, null, arrays and
+// plain objects only. No undefined, NaN, Infinity or -0, no Map, Set, Date,
+// class instance or function, so `JSON.stringify(state)` is the save file.
+//
+// A name in [brackets] after a typedef is the constant in constants.js that
+// holds the same list at run time; [system] after a slice is the system that
+// owns it (only that system writes there; the others call its functions).
 
-// =============================================================== fixed ids ===
-// The lists themselves are exported from constants.js under the names in brackets.
+export {};
+
+// ------------------------------------------------------------------- ids ---
 
 /** @typedef {'create' | 'play' | 'ended'} Mode  [MODES] */
 /** @typedef {'vision' | 'hustle' | 'charisma' | 'tech' | 'grit'} Stat  [STATS] */
@@ -25,177 +29,193 @@
 /** @typedef {'golden' | 'gilded' | 'open' | 'second' | 'walkaway' | 'bankrupt' | 'ousted'} EndingId  [ENDINGS] */
 /** @typedef {'boom' | 'bubble' | 'crash' | 'recovery'} EconomyPhase  [ECONOMY_PHASES] */
 /** @typedef {'none' | 'preseed' | 'seed' | 'A' | 'B' | 'C' | 'growth' | 'public'} RoundId  [ROUNDS], in order */
-/** @typedef {'pitch' | 'negotiate' | 'recruit' | 'court' | 'board' | 'demo'} DuelKind  [DUEL_KINDS] */
-/** @typedef {'fail' | 'pass' | 'strong' | 'legendary'} Grade  [GRADES]: conviction < 50, >= 50, >= 75, >= 100 */
-/** @typedef {'growth' | 'revenue' | 'pmf' | 'hype' | 'team' | 'vision'} Taste  what an opponent or investor cares about */
+/** @typedef {'pitch' | 'negotiate' | 'recruit' | 'court' | 'board' | 'demo'} DuelKind  [DUEL_KINDS] plus the keys of any system's `duelKinds` export */
+/** @typedef {'quick' | 'standard' | 'boss'} DuelLength  [DUEL_LENGTHS]: 3, 4 and 6 rounds */
+/** @typedef {'fail' | 'pass' | 'strong' | 'legendary'} Grade  [GRADES] */
+/** @typedef {'growth' | 'revenue' | 'pmf' | 'hype' | 'team' | 'vision'} Taste  what an opponent or investor cares about (duel.js TASTES) */
 /** @typedef {'speed' | 'balanced' | 'quality'} Tradeoff  [TRADEOFFS] */
 /** @typedef {'mvp' | 'feature' | 'polish' | 'bugfix' | 'product2'} BuildKind  [BUILD_KINDS] */
-/** @typedef {'chirper' | 'hackathon' | 'keynote'} LaunchVenue  [LAUNCH_VENUES] */
-/** @typedef {'techcrunchy' | 'chirper' | 'nova' | 'system'} NewsSource  [NEWS_SOURCES] */
+/** @typedef {'social' | 'hackathon' | 'keynote'} LaunchVenue  [LAUNCH_VENUES] */
+/** @typedef {'press' | 'social' | 'nova' | 'system'} NewsSource  [NEWS_SOURCES]; display names come from data/brands.js `sourceName` */
 /** @typedef {'good' | 'bad' | 'warn' | 'info' | 'neutral'} Tone  [TONES] */
-/** @typedef {'event' | 'story' | 'stage' | 'board' | 'offer' | 'ending' | 'burnout' | 'insolvency' | 'result'} ModalType  [MODAL_TYPES] */
-/** @typedef {'toast' | 'news' | 'modal' | 'modalClosed' | 'duel' | 'sound' | 'celebrate' | 'world' | 'mission' | 'save' | 'p2p'} OutboxKind  [OUTBOX_KINDS] */
+/** @typedef {'event' | 'story' | 'stage' | 'board' | 'offer' | 'ending' | 'burnout' | 'insolvency' | 'result' | 'quarter'} ModalType  [MODAL_TYPES] */
+/** @typedef {'toast' | 'news' | 'modal' | 'modalClosed' | 'duel' | 'sound' | 'celebrate' | 'world' | 'mission' | 'save'} OutboxKind  [OUTBOX_KINDS] */
+/**
+ * @typedef {'click' | 'open' | 'close' | 'toast' | 'good' | 'bad' | 'cash-in' | 'cash-out' | 'week' | 'news' | 'hire' | 'launch' | 'stage-up'
+ *   | 'duel-hit' | 'duel-miss' | 'duel-win' | 'duel-lose' | 'alarm' | 'level-up' | 'ending'} SoundId  [SOUNDS]
+ */
 /** @typedef {'audits' | 'transparency' | 'stagedRelease'} LabPolicy  [LAB_POLICIES] */
 /** @typedef {'finish' | 'pause' | 'open' | 'walkaway'} LabFinalChoice  [LAB_FINAL_CHOICES] */
 /** @typedef {'ray' | 'bridge' | 'personal' | 'layoffs' | 'sell'} RescueOption  [RESCUE_OPTIONS] */
 /** @typedef {'fix' | 'fine' | 'apologise' | 'layLow'} ScrutinyResponse  [SCRUTINY_RESPONSES] */
+/** @typedef {'sandbag' | 'realistic' | 'stretch'} Guidance  [GUIDANCE] */
+/** @typedef {'competent' | 'passive' | 'reckless' | 'bootstrap'} Policy  [POLICIES] */
+/** @typedef {'drive' | 'auto' | 'cab' | 'rail' | 'skip' | 'walk' | 'return'} TravelMode  [TRAVEL_MODES] */
+/** @typedef {'office' | 'factory' | 'warehouse' | 'depot' | 'biolab' | 'power' | 'datacenter' | 'popup'} FacilityKind  [FACILITY_KINDS] */
+/** @typedef {'rent' | 'buy'} FacilityMode  [FACILITY_MODES] */
+/** @typedef {'customers' | 'churn' | 'pmf' | 'valuation' | 'morale' | 'burn' | 'boardConfidence' | 'capability' | 'alignment' | 'hype' | 'stress'} Metric  [METRICS] */
 /**
- * The seven stages [STAGES], numbered 1..7: Garage, Pre-seed, Seed, Series A–C, Unicorn, Titan, Singularity contender.
  * @typedef {'garage' | 'preseed' | 'seed' | 'series' | 'unicorn' | 'titan' | 'singularity'} StageId
+ *   [STAGES]: `{ stage: 1..7, id, name, hq (venue id), capacity (null at stage 7), gate, unlocks: string[] }`
  */
 /**
- * Scrutiny levels 0..5 [SCRUTINY_LEVELS]: Clean (from 0), Noticed (15), Under review (35), Investigated (55), Subpoenaed (72), Crackdown (88).
  * @typedef {'clean' | 'noticed' | 'review' | 'investigated' | 'subpoenaed' | 'crackdown'} ScrutinyLevelId
+ *   [SCRUTINY_LEVELS]: `{ level: 0..5, id, name, min }`
  */
-/** @typedef {'remote' | 'hours' | 'equity' | 'mission'} CultureKey  [CULTURE] remote: remote/hybrid/office · hours: chill/normal/crunch · equity: stingy/standard/generous · mission: money/product/world */
+/** @typedef {'remote' | 'hours' | 'equity' | 'mission' | 'vesting'} CultureKey  [CULTURE]: each key lists its three options */
 /** @typedef {'preseed' | 'seed' | 'A' | 'B' | 'C' | 'growth'} RaiseRound  the rounds an investor can lead */
-/** @typedef {'sleep' | 'gym' | 'eat' | 'hack' | 'sell' | 'dinner' | 'hangout' | 'drive'} FounderActivity  (data/lifestyle.js ACTIVITIES) */
 /** @typedef {'dropout' | 'hustler' | 'designer' | 'bigtech' | 'athlete'} Background  (data/lifestyle.js BACKGROUNDS) */
-/** @typedef {'economy' | 'founder' | 'product' | 'market' | 'team' | 'finance' | 'funding' | 'rivals' | 'scrutiny' | 'lab' | 'events' | 'story' | 'news' | 'venues'} SystemId  in tick order (registry.js) */
+/**
+ * @typedef {'economy' | 'founder' | 'product' | 'market' | 'team' | 'finance' | 'ops' | 'corp' | 'funding' | 'rivals' | 'scrutiny' | 'lab'
+ *   | 'events' | 'story' | 'news' | 'venues'} SystemId  [SYSTEM_IDS], in tick order
+ */
 /**
  * @typedef {'home' | 'hq' | 'cafe' | 'cowork' | 'vc' | 'angel' | 'accelerator' | 'bank' | 'exchange' | 'law' | 'corporate' | 'university' | 'lab'
- *   | 'factory' | 'datacenter' | 'port' | 'media' | 'arena' | 'court' | 'cityhall' | 'rival' | 'megacorp' | 'landmark' | 'shop' | 'leisure' | 'site'} VenueType  [VENUE_TYPES]
+ *   | 'factory' | 'datacenter' | 'port' | 'media' | 'arena' | 'court' | 'cityhall' | 'rival' | 'megacorp' | 'landmark' | 'shop' | 'leisure' | 'site'
+ *   | 'convention'} VenueType  [VENUE_TYPES]
  */
-/** @typedef {'desk' | 'board' | 'bed' | 'gym' | 'kitchen' | 'car' | 'door' | 'ray' | 'sam' | 'nova'} HomeSpot  [HOME_SPOTS]: where in the garage an activity lives */
+/** @typedef {'desk' | 'board' | 'bed' | 'gym' | 'kitchen' | 'ray' | 'sam' | 'nova'} HomeSpot  [HOME_SPOTS]; `car` and `door` are client-only spots */
+/** @typedef {'work' | 'meet' | 'deal' | 'recruit' | 'rest' | 'life' | 'company' | 'civic' | 'story'} ActivityGroup  [ACTIVITY_GROUPS] */
 /**
- * Every venue in the city (data/venues.js). The seven HQs, in stage order: home, hacker-house,
- * the-hive, somarket-office, spire-building, crestview-campus, singularity-site.
+ * @typedef {'boardroom' | 'missions' | 'product' | 'money' | 'citymap' | 'inbox' | 'settings' | 'team' | 'nova' | 'life' | 'growth' | 'rivals'
+ *   | 'news' | 'richlist' | 'ops' | 'corp' | 'lab'} AppId  [APPS]: the phone apps; each has one rule in some system's `apps` export
+ */
+/**
+ * Venue ids (data/venues.js VENUES, 55 of them; frozen). HQ by stage: home, hacker-house,
+ * standup-works, somarket-office, spire-building, crestview-campus, singularity-site.
  * @typedef {'home' | 'beacon-tower' | 'dots-diner' | 'ramen-bar' | 'gym' | 'car-dealer' | 'hacker-house' | 'founders-green' | 'mission-cafe'
- *   | 'angel-loft' | 'mission-cowork' | 'accelerator' | 'the-hive' | 'somarket-office' | 'demo-dome' | 'techcrunchy' | 'somarket-cafe'
- *   | 'unicorn-tower' | 'chase-hq' | 'kovac-hq' | 'the-spire' | 'exchange' | 'bank' | 'law-firm' | 'corp-conglomerate' | 'corp-insurance'
- *   | 'spire-building' | 'rooftop-bar' | 'hale-capital' | 'podcast-capital' | 'seed-fund' | 'growth-fund' | 'sovereign-fund' | 'city-hall'
- *   | 'court' | 'university' | 'the-switchbacks' | 'okafor-lab' | 'research-institute' | 'faculty-club' | 'gallery' | 'realtor' | 'omnicorp'
- *   | 'crestview-campus' | 'rex-hq' | 'golden-span-view' | 'partner-plaza' | 'sea-lion-pier' | 'ferry-hall' | 'singularity-site' | 'factory'
- *   | 'biolab' | 'datacenter' | 'port'} VenueId
+ *   | 'angel-loft' | 'mission-cowork' | 'accelerator' | 'standup-works' | 'somarket-office' | 'demo-dome' | 'newsroom' | 'convention-center'
+ *   | 'somarket-cafe' | 'unicorn-tower' | 'chase-hq' | 'kovac-hq' | 'the-spire' | 'exchange' | 'bank' | 'law-firm' | 'corp-conglomerate'
+ *   | 'corp-insurance' | 'spire-building' | 'rooftop-bar' | 'hale-capital' | 'podcast-capital' | 'seed-fund' | 'growth-fund' | 'sovereign-fund'
+ *   | 'city-hall' | 'court' | 'university' | 'the-switchbacks' | 'okafor-lab' | 'research-institute' | 'faculty-club' | 'gallery' | 'realtor'
+ *   | 'omnicorp' | 'crestview-campus' | 'rex-hq' | 'golden-span-view' | 'partner-plaza' | 'sea-lion-pier' | 'ferry-hall' | 'singularity-site'
+ *   | 'factory' | 'biolab' | 'datacenter' | 'port'} VenueId
  */
 /**
- * Story missions of the starter set (data/missions.js; the story builder may add more).
+ * Mission ids of the starter set (data/missions.js; the story builder adds more).
  * @typedef {'mvp' | 'first-users' | 'sam' | 'launch' | 'ramen' | 'move-out' | 'first-hire' | 'first-cheque' | 'seed' | 'demo-day' | 'first-rival'
  *   | 'pmf' | 'poach-season' | 'seven-weeks' | 'unicorn' | 'boardroom-coup' | 'the-bell' | 'titan' | 'build-lab' | 'compute-wars' | 'final-choice'} MissionId
  */
-/** @typedef {'layoffs' | 'unsafeRelease'} MoralChoiceId  answered with 'cut'/'keep' and 'ship'/'wait' */
+/** @typedef {'layoffs' | 'unsafeRelease'} MoralChoiceId  (data/missions.js MORAL_CHOICES) answered with 'cut' | 'keep' and 'ship' | 'wait' */
 
-// ================================================================== values ===
+// ---------------------------------------------------------- small pieces ---
 
 /** @typedef {{ s: number, n: number }} RngCursor  `s`: 32-bit state, `n`: numbers drawn so far (rng.js) */
 /** @typedef {Record<Stat, number>} StatBlock */
 /** @typedef {Record<Role, number>} RoleBlock */
 
 /**
- * A named person: a key employee, a candidate, Sam.
+ * A named person: a key hire, an executive, a candidate (systems/team.js `makePerson`).
  * @typedef {object} Person
- * @property {string} id  'sam' for the co-founder, otherwise generated ('p12')
+ * @property {string} id
  * @property {string} name
  * @property {Role} role
- * @property {string} title  e.g. 'Staff Engineer', 'VP Sales'
- * @property {boolean} exec  executives lift their whole department and need stage 4
- * @property {boolean} [fixed]  cannot be fired or poached (Sam)
- * @property {RoleBlock} skills  1..10 per role
- * @property {number} salary  dollars per year
- * @property {number} equity  fraction of the company promised
- * @property {string[]} traits  ids of data/people.js TRAITS
- * @property {number} loyalty  0..100
- * @property {number} morale  0..100
- * @property {number} portrait  1..12, which face to draw
- * @property {string} from  where they came from: 'story' | 'jobBoard' | 'scout' | 'event' | a rival id
- * @property {number} week  week they appeared (candidates) or joined (key people)
+ * @property {string} title
+ * @property {boolean} exec an executive runs a department and can stand in for the founder in duels (`team.execFor`)
+ * @property {boolean} [fixed] a story character (Sam): cannot be poached or fired
+ * @property {RoleBlock} skills 1..10 per role; `skills[role]` is the one that counts
+ * @property {number} salary dollars a year
+ * @property {number} equity fraction of the company asked for or held
+ * @property {string[]} traits ids of data/people.js TRAITS
+ * @property {number} loyalty 0..100
+ * @property {number} morale 0..100
+ * @property {number} portrait which portrait to draw (1-based)
+ * @property {string} from where they came from (a district id, a rival id, 'story', 'jobBoard', …)
+ * @property {number} week the week they joined or appeared
  */
 
-// =================================================================== state ===
+// ------------------------------------------------------------- the state ---
 
 /**
- * The whole game: one mutable, JSON-serialisable object. Created by `createGame`, changed only
- * by `act` and `tick`. Each slice has one owning system (named in brackets); other systems read
- * it through that system's readers and change it through its mutators.
- *
  * @typedef {object} GameState
- * @property {number} v  save version (SAVE_VERSION)
- * @property {number} seed  the career's seed (32-bit)
- * @property {number} citySeed  shared by everyone in the same city; drives the economy
- * @property {RngCursor} rng  the career's random stream [engine]
- * @property {number} week  weeks played, 0..TOTAL_WEEKS (480) [engine]
- * @property {Mode} mode  'create' until the company exists, 'ended' after an ending [engine/story]
- * @property {number} ngPlus  how many times New Game+ was started, 0..99
- * @property {number} difficulty  1 + 0.25 per New Game+ (rivals and costs scale with it)
- * @property {boolean} sandbox  free play: cash never runs out, and the snapshot says so
- * @property {FounderState} founder  [founder]
- * @property {CompanyState | null} company  null in 'create' mode
- * @property {EconomyState} economy  [economy]
- * @property {RivalState[]} rivals  [rivals] one per RIVALS id, in that order
- * @property {ConflictState[]} conflicts  [rivals]
- * @property {Record<InvestorId, InvestorState>} investors  [funding]
- * @property {Offer[]} offers  [funding] open term sheets, acquisition offers, p2p offers (at most CAPS.offers)
- * @property {EventsState} events  [events; `pending` is written through kit.raise / kit.dismiss and the engine]
- * @property {StoryState} story  [story]
- * @property {RichRow[]} richList  [engine] recomputed every week (selectors.computeRichList): the top CAPS.richList plus the player
- * @property {NewsItem[]} news  [news] newest first, at most CAPS.news
- * @property {LocationState} location  [venues]
- * @property {DuelState | null} duel  [duel.js] the conversation in progress
- * @property {EndingState | null} ending  [story] set once, by story.endGame
- * @property {{ peers: Peer[] }} city  [engine] other human founders in this city; transient, dropped on load
- * @property {number} ids  counter behind kit.id()
- * @property {{ type: string, data: object }[]} happenings  the bus; empty between calls
- * @property {OutboxItem[]} outbox  what the interface should show; emptied by drainOutbox, dropped on load
- * @property {{ w: number, a?: string, fault?: string, msg?: string }[]} log  the last CAPS.log entries: accepted action types (`a`) with
- *   their week, and faults a system threw while `config.strict` was off (`fault`: 'system.phase', `msg`)
+ * @property {number} v save version [SAVE_VERSION]
+ * @property {number} seed
+ * @property {number} citySeed the economy and everything a whole city shares come from this, never from `rng`
+ * @property {RngCursor} rng
+ * @property {number} week weeks since the career started (0..TOTAL_WEEKS)
+ * @property {Mode} mode `company !== null` whenever mode is 'play'
+ * @property {number} ngPlus how many careers were finished before this one (New Game+)
+ * @property {number} difficulty 1 + 0.25 per New Game+
+ * @property {boolean} sandbox
+ * @property {number} headStart the stage the next company starts at (1, or more for a founder who has done this before)
+ * @property {FounderState} founder
+ * @property {CompanyState | null} company
+ * @property {EconomyState} economy
+ * @property {RivalState[]} rivals
+ * @property {ConflictState[]} conflicts
+ * @property {Record<InvestorId, InvestorRelation>} investors
+ * @property {Offer[]} offers
+ * @property {EventsState} events
+ * @property {StoryState} story
+ * @property {RichRow[]} richList recomputed every tick, after `create/company` and after `city/peers`
+ * @property {NewsItem[]} news newest first, capped [CAPS.news]
+ * @property {LocationState} location
+ * @property {DuelState | null} duel
+ * @property {EndingState | null} ending
+ * @property {number} seq counter behind `kit.uid`
+ * @property {Peer[]} peers other players in the city (transient: saved empty)
+ * @property {Happening[]} happenings queued for delivery (transient: saved empty)
+ * @property {OutboxItem[]} outbox messages for the interface (transient: saved empty)
+ * @property {LogEntry[]} log the last actions and faults, capped [CAPS.log]
  */
 
 /**
  * @typedef {object} FounderState  [founder]
  * @property {string} name
- * @property {string} color  '#rrggbb'
+ * @property {string} color '#rrggbb'
  * @property {Background} background
- * @property {StatBlock} stats  levels 1..10 (1..6 at creation, CREATE.statPoints in total)
- * @property {StatBlock} xp  progress to the next level of each stat
- * @property {number} energy  0..max (selectors.energy); the weekly budget for activities
- * @property {number} stress  0..100; at 100 the founder burns out
- * @property {number} burnoutWeeks  weeks of forced rest left
- * @property {number} awayWeeks  weeks left on a getaway
- * @property {number} rests  restful activities taken this week (limited)
- * @property {number} salary  dollars per year, paid weekly by the company
- * @property {number} cash  the founder's own money, never negative
- * @property {{ id: string, kind: 'home' | 'car' | 'collection', name: string, value: number }[]} assets  bought things and their resale value
- * @property {string} home  id of data/lifestyle.js HOMES
- * @property {string} car  id of data/lifestyle.js CARS
- * @property {{ sam: number, ray: number, friends: number }} relationships  0..100
- * @property {{ sam: number, ray: number, friends: number }} neglect  weeks since each was last seen
- * @property {{ id: string, name: string, amount: number, week: number, returns: number | null, peer?: string }[]} angel  personal angel bets
- * @property {number} philanthropy  dollars given away in this career
- * @property {number} companies  companies founded so far (carried through restarts)
- * @property {Record<string, boolean>} flags  story and event flags ('soldData', …)
+ * @property {StatBlock} stats 1..10
+ * @property {StatBlock} xp
+ * @property {number} energy 0..maxEnergy
+ * @property {number} stress 0..100
+ * @property {number} burnoutWeeks weeks the founder is still out of action
+ * @property {number} awayWeeks weeks still away on a getaway
+ * @property {number} rests rests taken this week
+ * @property {number} salary dollars a year, paid by the company
+ * @property {number} cash personal money, never the company's
+ * @property {Asset[]} assets things owned that can be sold again: the home, the car, collection pieces
+ * @property {string} home id of data/lifestyle.js HOMES
+ * @property {string} car id of data/lifestyle.js CARS
+ * @property {{ sam: number, ray: number, friends: number }} relationships 0..100
+ * @property {{ sam: number, ray: number, friends: number }} neglect weeks since time was spent with each
+ * @property {AngelBet[]} angel capped [CAPS.angels]
+ * @property {number} philanthropy dollars given away
+ * @property {number} companies companies founded before this one
+ * @property {Record<string, true | number | string>} flags story and event flags (`founder.setFlag`)
  */
+/** @typedef {{ id: string, kind: 'home' | 'car' | 'collection', name: string, value: number }} Asset  `value`: what it would sell for */
+/** @typedef {{ id: string, name: string, amount: number, week: number, peer?: string, pct?: number, returns?: number }} AngelBet  `returns`: multiple once resolved */
 
 /**
  * @typedef {object} CompanyState
  * @property {string} name
  * @property {Industry} industry
  * @property {string} tagline
- * @property {string} color  '#rrggbb'
- * @property {{ glyph: string, shape: string }} logo  shape: one of CREATE.logoShapes
+ * @property {string} color '#rrggbb'
+ * @property {{ glyph: string, shape: string }} logo shape is one of CREATE.logoShapes
  * @property {number} foundedWeek
- * @property {number} stage  1..7 [finance]
- * @property {RoundId} round  the last round closed [funding]
- * @property {VenueId} hq  [finance]
- * @property {VenueId[]} hqs  every HQ held so far, in order [finance]
- * @property {number} cash  dollars; may go below zero (insolvency) [finance]
- * @property {CompanyStats} stats  peaks and counters, written through kit.bump / kit.peak
- * @property {ProductState} product  [product]
- * @property {{ name: string, pitch: string, quality: number, launched: boolean }[]} products  further product lines [product]
- * @property {MarketState} market  [market]
- * @property {TeamState} team  [team]
- * @property {{ capacity: number, facilities: { id: string, kind: string, venueId: VenueId }[] }} ops  [finance] customers the
- *   business can serve (it only binds industries that make physical things)
- * @property {FinanceState} fin  [finance]
- * @property {{ name: RoundId, postMoney: number, week: number } | null} lastRound  [funding]
- * @property {number} raisedTotal  dollars raised from investors so far [funding]
- * @property {{ founder: number, cofounder: number, employees: number, investors: { id: string, name: string, pct: number }[] }} cap  [funding]
- *   fractions that sum to 1; investor ids are InvestorIds or 'public', 'bridge', 'secondary', a peer id
- * @property {BoardState} board  [funding]
- * @property {PublicState | null} public  [funding] set by the IPO
- * @property {ScrutinyState} scrutiny  [scrutiny]
- * @property {Record<RepTrack, number>} rep  0..100 each [scrutiny]
- * @property {LabState | null} lab  [lab] null until ground is broken
- * @property {number} [lastSecondaryWeek]  [funding]
+ * @property {number} stage 1..7 [finance]
+ * @property {RoundId} round the last round closed [funding]
+ * @property {VenueId} hq 'home' at stage 1 [finance]
+ * @property {VenueId[]} hqs every HQ so far
+ * @property {number} cash [finance] change it only with finance.earn / finance.spend
+ * @property {CompanyStats} stats shared counters (kit.bump, kit.peak, kit.note)
+ * @property {ProductState} product [product]
+ * @property {ProductLine[]} products extra product lines [product]
+ * @property {MarketState} market [market]
+ * @property {TeamState} team [team]
+ * @property {FinanceState} fin [finance]
+ * @property {OpsState} ops [ops]
+ * @property {CorpState} corp [corp]
+ * @property {{ name: RoundId, postMoney: number, week: number } | null} lastRound [funding]
+ * @property {number} raisedTotal [funding]
+ * @property {{ founder: number, cofounder: number, employees: number, investors: { id: string, name: string, pct: number }[] }} cap fractions summing to 1 [funding]
+ * @property {BoardState} board [funding]
+ * @property {PublicState | null} public set at the IPO [funding]
+ * @property {QuarterState} quarter [funding]
+ * @property {ScrutinyState} scrutiny [scrutiny]
+ * @property {Record<RepTrack, number>} rep 0..100 [scrutiny]
+ * @property {LabState | null} lab null until building starts [lab]
  */
 
 /**
@@ -210,96 +230,119 @@
  * @property {number} crashes
  * @property {number} dealsWon
  * @property {number} duels
+ * @property {number[]} stageWeeks the week each stage was reached (index = stage − 1)
+ * @property {Record<string, number>} gateReached stage → the week its gate was first passed (a gate stays passed)
+ * @property {number[]} netWorthAt the founder's net worth every 24 weeks: sample i at week 24 × (i + 1), at most 20
+ * @property {Partial<Record<Metric, ExplainNote[]>>} lastTick why the headline numbers moved this week (kit.note)
  */
+/** @typedef {{ label: string, delta: number, hint?: string }} ExplainNote */
 
 /**
  * @typedef {object} ProductState  [product]
  * @property {string} name
- * @property {string} pitch  one sentence made from the idea
- * @property {{ problem: string, segment: string, solution: string }} idea  `segment` is a segment id of the industry
- * @property {boolean} built  the MVP exists
+ * @property {string} pitch
+ * @property {{ problem: string, segment: string, solution: string }} idea
+ * @property {boolean} built the MVP exists
  * @property {boolean} launched
- * @property {number | null} launchWeek
- * @property {number} quality  0..100
- * @property {number} bugs  0..100
- * @property {Record<string, number>} features  feature id -> level shipped (1..3)
- * @property {BuildItem[]} queue  built front to back
+ * @property {number | null} launchWeek null before the launch
+ * @property {number} quality 0..100
+ * @property {number} bugs 0..100
+ * @property {Record<string, number>} features feature id → level 0..3
+ * @property {BuildItem[]} queue
  * @property {Tradeoff} tradeoff
- * @property {Record<string, boolean>} insights  feature ids whose customer desire is known
- * @property {number} pmf  product-market fit 0..100, recomputed every week
+ * @property {Record<string, boolean>} insights feature id → the segment's desire for it is known
+ * @property {number} pmf 0..100, recomputed every tick (`product.pmf`, `product.pmfParts`)
+ * @property {boolean} desireBuilt a feature the segment really wants is built
  */
-
-/** @typedef {{ id: string, kind: BuildKind, need: number, done: number, feature?: string, level?: number }} BuildItem  `need`/`done` in build points */
+/** @typedef {{ id: string, kind: BuildKind, name?: string, need: number, done: number, featureId?: string, level?: number }} BuildItem  `name`, `featureId`, `level`: features only (selectors.productView names every item);  points needed and done */
+/** @typedef {{ name: string, pitch: string, quality: number, launched: boolean }} ProductLine  an extra product line (`product.addLine`); each one widens the market (`market.tam`) */
 
 /**
  * @typedef {object} MarketState  [market]
- * @property {string} segment
- * @property {number} customers  paying customers
+ * @property {string} segment id of one of the industry's segments
+ * @property {number} customers paying customers
  * @property {number} freeUsers
- * @property {number} price  dollars per customer per month
+ * @property {number} price dollars a month
  * @property {PricingModel} pricing
- * @property {number} mrr  dollars per month, recomputed every week (includes deals)
- * @property {Record<Channel, { level: number, spendPerWeek: number, scale: number }>} channels  level 0..3; `scale` is the stage
- *   scale the level was bought at (a channel bought at an earlier stage is "stale": cheaper and smaller)
- * @property {number} hype  0..100, decays
- * @property {number} awareness  0..100, decays slowly
- * @property {{ id: string, name: string, mrr: number, weeksLeft: number }[]} deals  enterprise contracts
- * @property {number} dealWeek  week of the last deal negotiation (cooldown)
- * @property {{ week: number, mrr: number, customers: number }[]} history  one point a week, at most CAPS.history
+ * @property {number} mrr dollars a month, as of the last tick (`market.mrr` is the live number)
+ * @property {Record<Channel, { level: number, spendPerWeek: number, scale: number, district: DistrictId | null }>} channels level 0..3
+ * @property {number} hype 0..100
+ * @property {number} awareness 0..100
+ * @property {Deal[]} deals signed enterprise contracts (`market.addDeal`)
+ * @property {number} pilots signed pilots (one of the three ways through the first gate)
+ * @property {number} sells sales by hand this week
+ * @property {number} dealWeek the week of the last enterprise deal
+ * @property {{ week: number, mrr: number, customers: number }[]} history one row a week, capped [CAPS.history]
  */
+
+/** @typedef {{ id: string, name: string, mrr: number, weeksLeft: number }} Deal  `mrr` dollars a month for `weeksLeft` more weeks */
 
 /**
  * @typedef {object} TeamState  [team]
- * @property {Person[]} key  named people (Sam first, once he has joined)
- * @property {RoleBlock} headcount  anonymous staff per department
- * @property {RoleBlock} avgSkill  1..10 per department
- * @property {number} morale  0..100
- * @property {{ remote: 'remote' | 'hybrid' | 'office', hours: 'chill' | 'normal' | 'crunch', equity: 'stingy' | 'standard' | 'generous', mission: 'money' | 'product' | 'world' }} culture  [CULTURE]
- * @property {Person[]} candidates  the shortlist, at most CAPS.candidates
- * @property {RoleBlock} openRoles  hires an executive is still making (`team/hireBatch { plan: true }`)
+ * @property {Person[]} key named people on the payroll
+ * @property {RoleBlock} headcount anonymous staff per department
+ * @property {RoleBlock} avgSkill their average skill
+ * @property {number} morale 0..100 (change it with `team.changeMorale`)
+ * @property {Record<CultureKey, string>} culture one option of CULTURE per key
+ * @property {Person[]} candidates the shortlist, capped [CAPS.candidates]
+ * @property {RoleBlock} openRoles hires an executive is making over time
  * @property {number} jobBoardWeek
  */
 
 /**
  * @typedef {object} FinanceState  [finance]
- * @property {{ weeksLeft: number, since: number } | null} insolvency  the countdown while cash is below zero
- * @property {boolean} rayLoan  Uncle Ray has already helped
- * @property {number} bridges  bridge loans taken (two at most while private)
- * @property {number} valuation  the cached mark, dollars (read it with selectors.valuation)
- * @property {number} gateTold  the last stage whose gate was announced as ready
- * @property {Ledger} week  the running books of the current week
- * @property {Ledger & { net: number }} ledger  last week's closed books
- * @property {{ week: number, cash: number, valuation: number }[]} history  at most CAPS.history
+ * @property {{ since: number, weeksLeft: number } | null} insolvency the countdown while cash is below zero (never at stage 1)
+ * @property {boolean} rayLoan Uncle Ray has lent his one emergency loan
+ * @property {number} bridges bridge rounds taken
+ * @property {number} valuation the last mark
+ * @property {number} gateTold the stage whose gate was last announced
+ * @property {number} rentFreeUntil the week HQ rent starts after a move (instead of a deposit)
+ * @property {Ledger} week this week's money by category
+ * @property {Ledger} ledger lifetime money by category
+ * @property {{ week: number, cash: number, valuation: number, revenue: number, costs: number, net: number }[]} history one row a week, capped [CAPS.history]
+ */
+/**
+ * @typedef {Record<'revenue' | 'funding' | 'income' | 'cogs' | 'payroll' | 'rent' | 'marketing' | 'compute' | 'salary' | 'activity' | 'legal'
+ *   | 'fines' | 'capex' | 'other', number>} Ledger  the three income and eleven cost categories (finance.js INCOME, COSTS)
  */
 
+/** @typedef {{ capacity: number, facilities: Facility[] }} OpsState  [ops] `capacity`: customers the operations can serve; facilities capped [CAPS.facilities] */
+/** @typedef {{ id: string, kind: FacilityKind, venue: VenueId, mode: FacilityMode, openedWeek: number, value: number }} Facility  `value`: what it cost when bought (0 when rented) */
 /**
- * Dollars per category for one week. Income: revenue, funding, income. Costs: the rest.
- * @typedef {Record<'revenue' | 'funding' | 'income' | 'cogs' | 'payroll' | 'rent' | 'marketing' | 'compute' | 'salary' | 'activity' | 'legal' | 'fines' | 'other', number>} Ledger
+ * @typedef {object} CorpState  [corp]
+ * @property {{ id: string, name: string, customers: number, price: number, untilWeek: number }[]} targets companies for sale right now
+ * @property {{ name: string, price: number, customers: number, week: number }[]} acquisitions
+ * @property {Record<string, number>} lobbied issue id → times lobbied
+ * @property {string[]} regions regions entered
+ * @property {{ feature: string, week: number }[]} patents
  */
 
 /**
  * @typedef {object} BoardState  [funding]
- * @property {{ who: 'founder' | 'cofounder' | 'independent' | string, name: string }[]} seats  `who` is otherwise an investor id
- * @property {number} confidence  0..100
- * @property {{ week: number, deadlineWeek: number } | null} coup  a vote has been called; miss the deadline and the ending is 'ousted'
- * @property {number} demoWeek  week of the last demo day (cooldown)
+ * @property {{ who: string, name: string }[]} seats `who`: 'founder' | 'cofounder' | an investor id | 'independent'
+ * @property {number} confidence 0..100 (change it with `funding.changeConfidence`)
+ * @property {{ week: number, deadlineWeek: number, reason: string } | null} coup the vote being called (`funding.startCoup`): `week` it started
+ * @property {number} demoWeek the week of the last demo day
+ * @property {number} metWeek the week of the last board meeting
  */
+/** @typedef {{ sharePrice: number, shares: number, ipoWeek: number, ipoPrice: number }} PublicState  [funding] */
+/**
+ * @typedef {object} QuarterState  [funding] (from stage 2; a quarter is WEEKS_PER_QUARTER weeks)
+ * @property {number} index floor(week / 12)
+ * @property {QuarterGoal | null} goal the goal the board holds the company to
+ * @property {QuarterGoal[]} goals the three on offer this quarter
+ * @property {Guidance} guidance
+ * @property {Record<'mrr' | 'customers' | 'cash' | 'morale' | 'valuation' | 'burn' | 'pmf', number> | null} start the marks at the start
+ * @property {{ index: number, week: number, goal: string, guidance: Guidance, met: boolean, growth: number, mrr: number, customers: number,
+ *   cash: number, morale: number, valuation: number, confidence: number }[]} history graded quarters, capped [CAPS.quarters]
+ */
+/** @typedef {{ id: string, label: string, metric: string, from: number, to: number }} QuarterGoal  met when the mark moved from `from` to `to` (scaled by the guidance) */
 
 /**
- * @typedef {object} PublicState  [funding]
- * @property {number} sharePrice  dollars
- * @property {number} shares
- * @property {'cautious' | 'steady' | 'bold'} guidance
- * @property {number} ipoWeek
- * @property {number} ipoPrice
- * @property {number} quarterMrr  MRR at the last quarterly report
- */
-
-/**
- * @typedef {object} ScrutinyState  [scrutiny]
- * @property {number} value  0..100
- * @property {number} level  0..5, see SCRUTINY_LEVELS
- * @property {{ id: string, label: string, amount: number, week: number }[]} causes  what it is about, at most CAPS.causes
+ * @typedef {object} ScrutinyState  [scrutiny] (nothing is added before stage 2)
+ * @property {number} value 0..100
+ * @property {number} level 0..5, index into SCRUTINY_LEVELS
+ * @property {{ id: string, label: string, amount: number, week: number }[]} causes what raised it, capped [CAPS.causes]
  * @property {number} layLowWeeks
  * @property {number} apologyWeek
  */
@@ -308,50 +351,52 @@
  * @typedef {object} LabState  [lab]
  * @property {boolean} built
  * @property {number} buildWeeksLeft
- * @property {number} capability  0..100; waits at LAB.finalChoiceAt (90) until the final choice is 'finish'
- * @property {number} alignment  0..100; at 100 capability, >= LAB.goldenAlignment gives the golden ending
- * @property {number} compute  units owned
- * @property {number} researchers  kept for the interface (the research department does the work)
- * @property {number} data  the business's data advantage, 1 = none
- * @property {number} budgetPerWeek  dollars
- * @property {number} safetyShare  fraction of the budget spent on safety
+ * @property {number} capability 0..100; waits at LAB.finalChoiceAt (90) for the final choice
+ * @property {number} alignment 0..100
+ * @property {number} compute units
+ * @property {number} researchers
+ * @property {number} data
+ * @property {number} budgetPerWeek dollars
+ * @property {number} safetyShare 0..1 of the budget spent on alignment
  * @property {Record<LabPolicy, boolean>} policies
  * @property {number} incidents
- * @property {number} paused  weeks of pause left
- * @property {number} bought  compute units bought this quarter
+ * @property {number} paused weeks of pause left
+ * @property {number} bought compute bought this quarter
+ * @property {number} pauses pauses taken so far (limited: lab.TUNING.pause.max)
  * @property {LabFinalChoice | null} finalChoice
  */
 
 /**
- * @typedef {object} EconomyState  [economy]
+ * @typedef {object} EconomyState  [economy] a pure function of `citySeed` and the week
  * @property {EconomyPhase} phase
  * @property {EconomyPhase} next
- * @property {number} weeksLeft  in this phase
- * @property {number} index  the market index, 1 = normal
- * @property {{ valuation: number, funding: number, spend: number, salary: number, rent: number }} mult  this week's multipliers
- * @property {Record<DistrictId, number>} rent  local rent pressure per district, 0 = none
- * @property {RngCursor} rng  seeded by the city seed: the same cycle for everyone in the city
+ * @property {number} weeksLeft
+ * @property {number} cycle
+ * @property {number} index a slow market index, about 1
+ * @property {{ valuation: number, funding: number, spend: number, salary: number, rent: number }} mult
+ * @property {Record<DistrictId, number>} rent rent multiplier per district
  */
 
 /**
- * @typedef {object} RivalState  [rivals]
+ * @typedef {object} RivalState  [rivals], except `lab` [lab]
  * @property {RivalId} id
- * @property {string} name  the company
+ * @property {string} name the company
  * @property {string} founder
  * @property {string} archetype
  * @property {string} color
- * @property {number} stage  1..7
+ * @property {number} stage
  * @property {number} valuation
  * @property {number} mrr
- * @property {number} share  fraction of the player's market they hold
+ * @property {number} share 0..1 of the player's market they hold
  * @property {number} cash
- * @property {{ capability: number, alignment: number, slowed: number } | null} lab  their frontier lab once it exists
- * @property {number} relation  -100..100 with the player
- * @property {{ week: number, what: string, type?: string }[]} memory  what the player did to them, at most CAPS.memory
- * @property {boolean} active  in the player's market yet
+ * @property {{ capability: number, alignment: number, slowed: number } | null} lab their AI lab (read with `lab.rivalLabs`, change with `lab.advanceRival`, `lab.slowRival`, `lab.changeRivalAlignment`)
+ * @property {number} relation −100..100 with the player
+ * @property {{ week: number, what: string, type?: string }[]} memory what the player did to them, capped [CAPS.memory]
+ * @property {boolean} active has appeared in the story
  * @property {boolean} allied
  * @property {number | null} appearedWeek
  * @property {number} nextMoveWeek
+ * @property {number} lastAttackWeek
  */
 
 /**
@@ -362,61 +407,72 @@
  * @property {'player' | RivalId} defender
  * @property {number} startedWeek
  * @property {number} weeksLeft
- * @property {number} intensity  0..1
- * @property {string | null} counter  the counter that is working
- * @property {string[]} tried  counters that failed
- * @property {object} data
+ * @property {number} intensity
+ * @property {string | null} counter the counter the player chose
+ * @property {string[]} tried counters already tried
+ * @property {object} data facts the conflict's rules need
  */
 
-/** @typedef {{ relation: number, met: boolean, passedUntil: number, lockedOutBy: RivalId | null, lockedUntil?: number }} InvestorState  [funding] relation 0..100 */
+/** @typedef {{ relation: number, met: boolean, known: Taste[], passedUntil: number, lockedOutBy: RivalId | null, lockedUntil?: number }} InvestorRelation  [funding] `known`: tastes the founder has learned; `lockedUntil`: the week a lockout ends by itself */
 
 /**
- * @typedef {object} Offer  [funding]
+ * @typedef {object} Offer  [funding] a term sheet or an acquisition offer, capped [CAPS.offers]
  * @property {string} id
- * @property {'termSheet' | 'acquisition' | 'p2pOut'} kind
+ * @property {'termSheet' | 'acquisition'} kind
  * @property {number} expiresWeek
- * @property {InvestorId} [investor]  term sheets: who, and the terms below
+ * @property {InvestorId} [investor] term sheet
  * @property {string} [investorName]
- * @property {Grade} [grade]
- * @property {RoundId} [round]
- * @property {number} [amount]  dollars invested (term sheets, p2p)
+ * @property {Grade} [grade] how the pitch went
+ * @property {RaiseRound} [round]
+ * @property {number} [amount]
  * @property {number} [preMoney]
  * @property {number} [postMoney]
- * @property {number} [dilution]  fraction
+ * @property {number} [dilution] fraction sold
  * @property {boolean} [boardSeat]
- * @property {'standard' | 'founderFriendly'} [control]
- * @property {string} [buyer]  acquisitions: a rival id or 'megacorp', with `buyerName` and `price`
+ * @property {'founderFriendly' | 'standard'} [control] founder-friendly terms come with no board seat
+ * @property {boolean} [negotiated] the terms were pushed once already
+ * @property {string} [buyer] acquisition: a rival id or 'acquirer'
  * @property {string} [buyerName]
  * @property {number} [price]
- * @property {string} [to]  p2pOut: the peer id, with `name` and `amount`
- * @property {string} [name]
  */
 
+/** @typedef {{ id: string, kind: 'event', eventId: string, venueId: VenueId, label: string, expiresWeek: number }} LocatedMarker */
+
 /**
- * @typedef {object} EventsState  [events]
- * @property {ModalSpec[]} pending  decisions waiting for `event/choose` (any system raises them with kit.raise)
- * @property {{ id: string, kind: 'event', eventId: string, venueId: VenueId, label: string, expiresWeek: number }[]} located  events waiting at a venue
- * @property {Record<string, number>} seen  event id -> times seen
- * @property {Record<string, number>} cooldowns  event id -> first week it may come back
- * @property {number} nextWeek  when the deck deals next
+ * @typedef {object} EventsState  [events]; `pending` is written through kit.raise / kit.dismiss and the engine
+ * @property {ModalSpec[]} pending decisions waiting for an answer, capped [CAPS.pending]
+ * @property {LocatedMarker[]} located events waiting at a venue (`events.addLocated`), capped [CAPS.located]
+ * @property {Record<string, number>} seen event id → times seen
+ * @property {Record<string, number>} cooldowns event id → the week it may come again
+ * @property {number} nextWeek the week the deck deals next
+ * @property {number} lastBlocking the week the last blocking event card was let through
  */
 
 /**
  * @typedef {object} StoryState  [story]
- * @property {number} act  1..5, see ACTS
- * @property {Record<string, { state: 'locked' | 'active' | 'done' | 'failed', objectives: Record<string, boolean>, startedWeek: number | null,
- *   deadlineWeek: number | null, doneWeek?: number }>} missions  by mission id
- * @property {Record<string, string>} choices  story and moral choices made: choice id -> option id
- * @property {{ built: boolean, level: number, warmth: number }} nova  warmth 0..100
+ * @property {number} act 1..5 [ACTS]
+ * @property {Record<string, MissionProgress>} missions mission id → progress; every mission of data/missions.js has an entry
+ * @property {Record<string, string>} choices moral choice id → the option taken
+ * @property {{ built: boolean, level: number, warmth: number, candor: number }} nova warmth and candor run −100..100
+ * @property {{ week: number, text: string, type: string }[]} timeline the career in one line per milestone, capped [CAPS.timeline]
  * @property {number} tutorialStep
- * @property {boolean} epilogue  the player keeps roaming after the ending
- * @property {Record<MoralChoiceId, number>} moral  week each moral choice was last asked
+ * @property {boolean} epilogue the career is over and the founder roams the city
+ * @property {Record<string, number>} moral moral choice id → the week it was last put to the founder
  */
+/** @typedef {{ state: 'locked' | 'active' | 'done' | 'failed', objectives: Record<string, boolean | number>, startedWeek: number | null, deadlineWeek: number | null, doneWeek?: number }} MissionProgress */
 
-/** @typedef {{ id: string, name: string, company: string, netWorth: number, kind: 'npc' | 'rival' | 'peer' | 'you', rank: number }} RichRow */
-/** @typedef {{ id: string, week: number, source: NewsSource, text: string, tone: Tone, about?: string }} NewsItem  `about`: 'company' by default, 'city' for ambient colour, otherwise the first part of the headline template's key ('stage', 'round', 'rival', 'lab', …) */
-/** @typedef {{ at: VenueId, visited: Record<string, boolean>, last: Record<string, number> }} LocationState  `last`: activity id -> week it was last done (cooldowns) */
-/** @typedef {PublicSnapshot & { id: string }} Peer */
+/** @typedef {{ id: string, name: string, company: string, netWorth: number, kind: 'npc' | 'rival' | 'peer' | 'you', rank: number, week?: number, netWorthAt?: number[] }} RichRow  peers have the id `peer:<id>` */
+/** @typedef {{ id: string, week: number, source: NewsSource, text: string, tone: Tone, about?: string }} NewsItem */
+/**
+ * @typedef {object} LocationState  [engine and venues]
+ * @property {VenueId} at where the founder is
+ * @property {Record<string, boolean>} visited venue id → has been there (the phone only reaches visited places)
+ * @property {number} debt fractions of a week owed by trips (`kit.passWeeks`); the engine runs whole weeks
+ * @property {Record<string, number>} last activity id → the week it was last done (`venues.mark`, `venues.weeksSince`)
+ */
+/** @typedef {{ id: string, name: string, biz: PublicSnapshot }} Peer  another player, cleaned by public.js `sanitizePeers` */
+/** @typedef {{ type: string, week: number, data: object }} Happening  see kit.happen; listeners read `data` */
+/** @typedef {{ a: string } | { fault: string, msg: string }} LogEntry  an action type, or a fault caught outside strict mode */
 
 /**
  * @typedef {object} EndingState  [story]
@@ -424,190 +480,226 @@
  * @property {number} week
  * @property {string} title
  * @property {string} text
+ * @property {object} stats the numbers of the career (netWorth, rank, peakValuation, stage, weeksLeft, rivalForecast, candor, …)
+ * @property {string | null} winner who crossed the line (a rival's company name) or null
  * @property {Tone} tone
  * @property {boolean} win
- * @property {string} winner  who reached the Singularity (or the company's own name)
- * @property {{ weeks: number, stage: number, valuation: number, netWorth: number, peakValuation: number, peakMrr: number, peakCustomers: number,
- *   peakTeam: number, raised: number, philanthropy: number, warmth: number, capability: number, alignment: number, missions: number, companies: number }} stats
+ * @property {string | null} reason 'timeUp' | 'sold' | … when the ending needs saying how it came about
  */
 
-// ============================================================ engine calls ===
+// ------------------------------------------------------- what callers pass ---
 
 /**
  * @typedef {object} GameOptions  for createGame
- * @property {number | string} [seed]  default 1
- * @property {number | string} [citySeed]  default: the seed
+ * @property {number | string} [seed]
+ * @property {number | string} [citySeed] defaults to the seed; players in one city share it
  * @property {{ name?: string, color?: string }} [founder]
- * @property {number} [ngPlus]
  * @property {boolean} [sandbox]
- * @property {object} [carry]  what the systems' `carry()` kept from the last career (restarts only)
+ * @property {number} [ngPlus]
+ * @property {object} [carry] what a restart keeps (state.js `restart`); not for callers
  */
 
 /**
- * @typedef {object} CreateCompanyPayload  the fields of `create/company`
+ * @typedef {object} CreateCompanyPayload  the fields of `create/company` next to `type`
  * @property {Industry} industry
- * @property {string} name  1..CREATE.nameMax characters
- * @property {string} [tagline]  up to CREATE.taglineMax
+ * @property {string} name 1..CREATE.nameMax characters after cleaning
+ * @property {string} [tagline] up to CREATE.taglineMax characters
+ * @property {string} [color] '#rrggbb'
+ * @property {{ glyph: string, shape: string }} [logo] glyph up to 4 characters, shape one of CREATE.logoShapes
  * @property {Background} [background]
- * @property {StatBlock} stats  CREATE.statMin..statMax each, CREATE.statPoints in total
- * @property {string} [color]  '#rrggbb'
- * @property {{ glyph?: string, shape?: string }} [logo]
- * @property {{ problem?: string, segment?: string, solution?: string }} [idea]  defaults are drawn from the industry
- * @property {string} [productName]  up to 28 characters; default: made from the idea
- */
-
-/** @typedef {{ night?: boolean }} Env  what the client knows and the simulation does not (the sky). Passed to act, tick, activitiesAt. */
-/** @typedef {{ week: number, monthEnd: boolean, quarterEnd: boolean, yearEnd: boolean, env: Env }} TickInfo  the second argument of a system's tick */
-
-/**
- * What `act` returns. A refusal changes nothing and carries a sentence for the player.
- * @typedef {{ ok: true, [extra: string]: any } | { ok: false, error: string }} ActionResult
+ * @property {StatBlock} [stats] CREATE.statPoints points, each CREATE.statMin..CREATE.statMax
+ * @property {string} [founderName]
+ * @property {{ problem: string, segment: string, solution: string }} [idea] one of `selectors.ideaCards`
+ * @property {string} [productName]
+ * @property {boolean} [sandbox]
  */
 
 /**
- * Every action the engine accepts. Actions are flat: `{ type, ...fields }`.
- *
- * Always available: `city/peers`, `p2p/receive`. In 'create' mode only `create/company`. During
- * a duel only `duel/*`. After the ending only the `game/*` actions, `event/choose` and `travel/arrive`.
- * `debug/*` actions skip those gates and are always accepted: the client decides whether to offer them.
+ * What the client knows and the simulation does not. Passed as the third argument of `act`; only
+ * `venue/do` and `venue/call` (so: an activity's where/describe/run) and `selectors.activitiesAt`
+ * see it. `dev: false` refuses debug actions. The engine adds `call: true` for a phone call.
+ * @typedef {{ night?: boolean, guests?: number, dev?: boolean, call?: boolean }} Env
+ */
+/** @typedef {{ week: number, monthEnd: boolean, quarterStart: boolean, quarterEnd: boolean, yearEnd: boolean }} TickInfo  the second argument of a system's `tick` */
+
+/**
+ * `{ ok: true, …extra }` or `{ ok: false, error }` with a sentence a player can read. A refused or
+ * faulty action leaves the state exactly as it was. Outside strict mode a fault also carries `fault`.
+ * @typedef {{ ok: true, [extra: string]: any } | { ok: false, error: string, fault?: string }} ActionResult
+ */
+
+/**
+ * Every action, as the flat object given to `act(state, action, env)`. `actionTypes()` lists the
+ * types at run time; a system adds one by exporting it in `actions` (types look like `system/verb`).
  *
  * @typedef {(
- *   | ({ type: 'create/company' } & CreateCompanyPayload)
- *   | { type: 'event/choose', id: string, choice: string }                    answer a pending modal
- *   | { type: 'duel/move', move: string }                                     one of `state.duel.hand`
- *   | { type: 'duel/abandon' }
- *   | { type: 'city/peers', peers: object[] }                                 untrusted snapshots, each with an `id`
- *   | { type: 'game/newGamePlus' } | { type: 'game/foundAgain' } | { type: 'game/epilogue' }
- *   | { type: 'travel/arrive', to: VenueId }
- *   | { type: 'venue/do', activity: string, option?: string }                 one of `activitiesAt(state, here)`
- *   | { type: 'founder/do', what: FounderActivity }
- *   | { type: 'life/buy', id: string }                                        a home, car or collection id
+ *   | ({ type: 'create/company' } & CreateCompanyPayload)                          // only in mode 'create'
+ *   | { type: 'event/choose', id: string, choice: string }                          // answer a pending modal (also after the end)
+ *   | { type: 'duel/move', move: string, text?: string }                            // → { ended, delta, text, grade?, result? }
+ *   | { type: 'duel/abandon' }                                                      // → { grade: 'fail' }
+ *   | { type: 'duel/delegate' }                                                     // let the executive named in the duel finish it
+ *   | { type: 'travel/arrive', venue: VenueId, by?: TravelMode }                    // → { at, from, by, first, weeks, fare }
+ *   | { type: 'city/peers', peers: { id: string, name: string, biz: object }[] }    // always allowed → { peers, dropped }
+ *   | { type: 'game/newGamePlus' } | { type: 'game/foundAgain' } | { type: 'game/epilogue' }   // only in mode 'ended'
+ *   | { type: 'venue/do', venue: VenueId, activity: string, payload?: { option?: string } }    // → { activity, venue, …the activity's own }
+ *   | { type: 'venue/call', venue: VenueId, activity: string, payload?: { option?: string } }  // by phone (stage 3+, visited venues)
+ *   | { type: 'life/buy', id: string }
  *   | { type: 'life/donate', amount: number, cause?: string }
- *   | { type: 'life/angel', amount: number, name?: string }
- *   | { type: 'life/getaway', id: 'fogcoast' | 'vineyard' | 'tahoe' }
- *   | { type: 'product/startBuild', kind: BuildKind, feature?: string }
+ *   | { type: 'life/angel', peer: string, amount?: number } | { type: 'life/angel', amount: number, name?: string }
+ *   | { type: 'life/getaway', id: string }
+ *   | { type: 'product/startBuild', kind: BuildKind, feature?: string }             // → { id, need }
  *   | { type: 'product/cancelBuild', id: string }
  *   | { type: 'product/setTradeoff', tradeoff: Tradeoff }
- *   | { type: 'product/launch', venue?: LaunchVenue }
+ *   | { type: 'product/launch', venue: LaunchVenue }
  *   | { type: 'market/setPrice', price: number }
  *   | { type: 'market/setPricing', pricing: PricingModel }
- *   | { type: 'market/setChannel', channel: Channel, level: 0 | 1 | 2 | 3 }
+ *   | { type: 'market/setChannel', channel: Channel, level: number, district?: DistrictId }    // → { channel, level, district, spendPerWeek }
  *   | { type: 'team/hire', id: string } | { type: 'team/fire', id: string } | { type: 'team/retain', id: string }
  *   | { type: 'team/hireBatch', role: Role, count: number, plan?: boolean }
- *   | { type: 'team/layoff', fraction: number } | { type: 'team/layoff', role: Role, count: number }
- *   | { type: 'team/setCulture', remote?: string, hours?: string, equity?: string, mission?: string }
+ *   | { type: 'team/layoff', fraction: number } | { type: 'team/layoff', role: Role, count: number }   // → { count }
+ *   | ({ type: 'team/setCulture' } & Partial<Record<CultureKey, string>>)
  *   | { type: 'team/jobBoard', role?: Role, exec?: boolean }
  *   | { type: 'finance/setSalary', salary: number }
  *   | { type: 'finance/rescue', option: RescueOption, amount?: number }
- *   | { type: 'hq/move', venue: VenueId }
+ *   | { type: 'ops/open', kind: FacilityKind, venue: VenueId, mode?: FacilityMode } // → { facility, rentPerWeek, price }
+ *   | { type: 'ops/close', id: string }                                             // → { back }
+ *   | { type: 'corp/acquire', target: string } | { type: 'corp/lobby', issue: string } | { type: 'corp/expand', region: string }
+ *   | { type: 'legal/filePatent', feature: string }
  *   | { type: 'funding/acceptOffer', id: string } | { type: 'funding/declineOffer', id: string } | { type: 'funding/negotiate', id: string }
- *   | { type: 'funding/secondary', pct: number }                              fraction, at most 0.05
- *   | { type: 'funding/ipo' } | { type: 'funding/boardVote' }
- *   | { type: 'funding/guidance', guidance: 'cautious' | 'steady' | 'bold' }
+ *   | { type: 'funding/secondary', pct: number }                                    // → { proceeds }
+ *   | { type: 'board/setGoal', goal?: string, guidance?: Guidance }
  *   | { type: 'exit/sellCompany', id?: string }
- *   | { type: 'p2p/offer', to: string, amount: number }
- *   | { type: 'p2p/receive', from: string, msg: object }
- *   | { type: 'rival/startMove', rival: RivalId, move: ConflictType }
- *   | { type: 'rival/counter', conflict?: string, counter: string }
+ *   | { type: 'rival/startMove', rival: RivalId, move: ConflictType }               // → { conflict, cost }
+ *   | { type: 'rival/counter', conflict?: string, counter: string }                 // → { won, counter }
  *   | { type: 'rival/ally', rival: RivalId }
  *   | { type: 'scrutiny/respond', option: ScrutinyResponse, cause?: string }
- *   | { type: 'lab/build' }
  *   | { type: 'lab/setBudget', budgetPerWeek?: number, safetyShare?: number }
  *   | { type: 'lab/buyCompute', units: number }
  *   | { type: 'lab/setPolicy', policy: LabPolicy, on: boolean }
  *   | { type: 'lab/finalChoice', choice: LabFinalChoice }
- *   | { type: 'story/choose', id: MoralChoiceId, option: string }
- *   | { type: 'debug/cash', amount: number } | { type: 'debug/personal', amount: number } | { type: 'debug/energy' }
- *   | { type: 'debug/stage', stage: number } | { type: 'debug/lab', capability?: number, alignment?: number, compute?: number }
- *   | { type: 'debug/event', id: string } | { type: 'debug/duel', kind: DuelKind, toughness?: number, patience?: number }
- *   | { type: 'debug/ending', id: EndingId } | { type: 'debug/set', path: string, value: any }
+ *   | { type: 'debug/start', stage?: number, industry?: Industry }                  // debug/*: refused when config.debug is false or env.dev === false
+ *   | { type: 'debug/stage', stage: number }
+ *   | { type: 'debug/cash', amount: number, personal?: boolean }
+ *   | { type: 'debug/set', path: string, value: any }
+ *   | { type: 'debug/event', id: string }
+ *   | { type: 'debug/duel', kind: DuelKind, handler?: string, length?: DuelLength, toughness?: number }
+ *   | { type: 'debug/ending', id: EndingId }
+ *   | { type: 'debug/energy' }
  * )} Action
+ *
+ * There is no `story/choose`, `hq/move`, `p2p/*`, `founder/do`, `funding/ipo`, `funding/boardVote`
+ * or `lab/build`: those things are an answer to a modal (`event/choose`) or a venue activity.
  */
 
-// ================================================================= outbox ===
-
 /**
- * What the simulation asks the interface to show. Read and emptied with `drainOutbox(state)`.
+ * What the simulation tells the interface (`drainOutbox(state)`).
+ *
  * @typedef {(
  *   | { kind: 'toast', text: string, tone: Tone }
  *   | { kind: 'news', item: NewsItem }
- *   | { kind: 'modal', modal: ModalSpec }
- *   | { kind: 'modalClosed', id: string }                                      a pending modal was withdrawn unanswered
- *   | { kind: 'duel', phase: 'start' }                                         read `state.duel`
- *   | { kind: 'duel', phase: 'update', delta: number, text: string }
- *   | { kind: 'duel', phase: 'end', result: DuelResult & { kind: DuelKind, title: string, opponent: string, text: string } }
- *   | { kind: 'sound', id: string }
- *   | { kind: 'celebrate', what: 'stage' | 'round' | 'ipo' | 'launch' | 'choice', [extra: string]: any }
- *   | { kind: 'world', change: 'company' | 'hq' | 'gate' | 'markers' | 'channels' | 'facility' | 'lab', [extra: string]: any }
+ *   | { kind: 'modal', modal: ModalSpec }                    // `modal.pending` says whether it waits for `event/choose`
+ *   | { kind: 'modalClosed', id: string, reason: 'answered' | 'expired' | 'dropped' | 'withdrawn', choice?: string }
+ *   | { kind: 'duel', phase: 'start' }                       // read `state.duel`
+ *   | { kind: 'duel', phase: 'update', move: string, delta: number, text: string, hit: boolean }
+ *   | { kind: 'duel', phase: 'end', result: DuelResult & { kind: string, handler: string, title: string, opponent: string, opponentId: string, portrait: number, text: string, cancelled?: boolean } }
+ *   | { kind: 'sound', id: SoundId }
+ *   | { kind: 'celebrate', what: string, [data: string]: any }   // 'stage', 'launch', 'round', 'ipo', …
+ *   | { kind: 'world', change: string, [data: string]: any }     // 'company', 'hq', 'gate', 'lab', 'facility', 'channels', 'markers'
  *   | { kind: 'mission', id: string, state: 'active' | 'done' | 'failed' }
- *   | { kind: 'save' }                                                         a good moment to save
- *   | { kind: 'p2p', to: string, msg: { kind: 'invest-offer' | 'invest-accept' | 'invest-decline', offerId: string, [extra: string]: any } }
+ *   | { kind: 'save' }                                        // a good moment to save
  * )} OutboxItem
  */
 
+// ---------------------------------------------------------------- modals ---
+
 /**
- * A modal. Raised with `kit.raise` it waits in `state.events.pending` for `event/choose`; shown
- * with `kit.show` it only informs.
+ * A modal. Two kinds arrive on the outbox with this shape:
+ * - a DECISION (`kit.raise`): `pending: true`, kept in `state.events.pending` until answered with
+ *   `{ type: 'event/choose', id, choice }`; the engine then calls `choiceHandlers[handler](state, modal, choiceId)`.
+ *   `blocking: true` holds the clock (one per week is let through; the rest wait as inbox cards);
+ *   `blocking: false` is an inbox card that answers itself with `fallback` at `expiresWeek`.
+ * - INFORMATION (`kit.show`): `pending: false`, not kept; a choice may carry `action` for the
+ *   interface to dispatch, otherwise picking one just closes it.
+ *
  * @typedef {object} ModalSpec
  * @property {string} id
  * @property {ModalType} type
  * @property {string} title
  * @property {string} body
- * @property {string} [art]  key for the illustration
- * @property {ModalChoice[]} choices
- * @property {string} [handler]  key of the `choiceHandlers` entry that takes the answer
- * @property {object} [data]  plain facts for the handler
- * @property {number} [week]  week it was raised
- * @property {number} [expiresWeek]  from this week the engine answers it with `fallback` (or its last choice)
- * @property {string} [fallback]
- * @property {boolean} [sticky]  never auto-answered to make room
+ * @property {ModalChoice[]} choices at least one
+ * @property {boolean} pending
+ * @property {boolean} blocking
+ * @property {number} week the week it was raised
+ * @property {number} [priority] which blocking modal wins a week (kit.js MODAL_PRIORITY by type)
+ * @property {string} [handler] the key of a system's `choiceHandlers` entry (`system/name`)
+ * @property {number} [expiresWeek]
+ * @property {string} [fallback] the choice taken on expiry (default: the last enabled one)
+ * @property {boolean} [sticky] survives the cap on pending modals and never expires
+ * @property {string} [art] a picture id for the interface
+ * @property {string} [speaker] who is talking ('ray', 'sam', 'nova', an investor id, …)
+ * @property {object} [data] plain facts the handler needs
  */
+/** @typedef {{ id: string, label: string, hint?: string, tone?: Tone, disabled?: boolean, reason?: string, action?: Action }} ModalChoice  `reason` only when disabled */
 
-/** @typedef {{ id: string, label: string, hint?: string, tone?: Tone, disabled?: boolean, reason?: string, action?: Action }} ModalChoice  `action`: for the client to dispatch (ending modals) */
-
-// =================================================================== duels ===
+// ----------------------------------------------------------------- duels ---
 
 /**
- * @typedef {object} DuelSpec  the argument of duel.startDuel
- * @property {DuelKind} kind
- * @property {string} [handler]  key in `duelHandlers` (default: the kind)
- * @property {string} [title]
+ * The argument of `duel.startDuel(state, spec)`.
+ * @typedef {object} DuelSpec
+ * @property {DuelKind} kind the move deck and the presentation
+ * @property {string} [handler] key of a system's `duelHandlers` entry (default: the kind); called as `(state, duel, result)` when it ends
+ * @property {string} title
  * @property {VenueId} [venue]
- * @property {{ id?: string, name?: string, role?: string, portrait?: number, tastes?: Partial<Record<Taste, number>>, toughness?: number, patience?: number }} [opponent]
- *   tastes 0..2 (1 = neutral), toughness 1..10, patience = rounds (4..6)
- * @property {string} [stakes]  one line: what is on the table
- * @property {{ strengths?: Partial<Record<Taste, number>>, [extra: string]: any }} [context]  kept for the handler; `strengths` 0.3..1.5 per taste
+ * @property {DuelLength} [length] default 'standard'
+ * @property {{ id: string, name: string, role?: string, portrait?: number, tastes: Partial<Record<Taste, number>>, known?: Taste[], toughness?: number }} opponent toughness 1..10
+ * @property {string} [stakes] what is on the table, in words
+ * @property {object} [context] plain facts for the handler
+ * @property {{ id: string, label: string, hint?: string, taste?: Taste, stat?: Stat, power?: number }[]} [evidence] extra moves this founder has earned (at most 6)
+ * @property {Grade} [floor] the result is never worse than this
+ * @property {Grade} [cap] nor better than this (a phone call is capped at 'pass' by the venues system)
+ * @property {{ by: string, skill: number }} [delegate] an executive who can finish it (`duel/delegate`)
  */
-
-/** @typedef {{ id: string, label: string, hint: string, stat: Stat, risk: 'safe' | 'bold' | 'shady', taste: Taste }} DuelMove */
-
 /**
- * @typedef {object} DuelState  `state.duel`
+ * A move in the hand.
+ * @typedef {{ id: string, label: string, hint: string, stat: Stat, risk: 'safe' | 'bold' | 'shady', taste: Taste, cost: number, odds: number, gain: number,
+ *   evidence?: true, input?: true }} DuelMove  `cost`: composure; `odds`: chance it lands; `gain`: expected conviction; `input`: needs `text` (the own-words move)
+ */
+/**
+ * `state.duel` while a conversation is going on (duel.js owns it).
+ * @typedef {object} DuelState
  * @property {string} id
  * @property {DuelKind} kind
  * @property {string} handler
  * @property {string} title
- * @property {VenueId | null} venue
- * @property {{ id: string, name: string, role: string, portrait: number, tastes: Record<Taste, number>, toughness: number, patience: number }} opponent
+ * @property {VenueId} venue
+ * @property {DuelLength} length
+ * @property {boolean} call by phone
+ * @property {{ id: string, name: string, role: string, portrait: number, tastes: Record<Taste, number>, known: Taste[], toughness: number }} opponent show only the `known` tastes
  * @property {string} stakes
  * @property {object} context
- * @property {number} round  1..rounds
+ * @property {DuelMove[]} evidence
+ * @property {Grade | null} floor
+ * @property {Grade | null} cap
+ * @property {{ by: string, skill: number } | null} delegate
+ * @property {number} round 1-based
  * @property {number} rounds
- * @property {number} conviction  0..100, starts at 12
- * @property {'delighted' | 'warming' | 'neutral' | 'cooling'} mood
- * @property {string} line  what the opponent just said (hints at `ask`)
- * @property {Taste | null} ask  the taste that counts extra this round
- * @property {DuelMove[]} hand  four moves
- * @property {{ move: string, delta: number, text: string } | null} last
- * @property {{ round: number, move: string, delta: number }[]} history
- * @property {number} shady  shady moves played
+ * @property {number} conviction 0..100; the grade follows it
+ * @property {number} composure what bold moves cost
+ * @property {number} maxComposure
+ * @property {'delighted' | 'warming' | 'neutral' | 'cooling'} mood how the last move landed
+ * @property {string} line what the opponent just said
+ * @property {Taste | null} ask what they are asking about this round
+ * @property {DuelMove[]} hand the moves on offer this round
+ * @property {string[]} used
+ * @property {{ move: string, stat: Stat, delta: number, text: string, hit: boolean } | null} last the last exchange
+ * @property {{ round: number, move: string, delta: number, mood: string }[]} history
+ * @property {number} shady shady moves played (scrutiny for them is added once, by duel.js)
  * @property {boolean} done
  * @property {Grade | null} grade
  */
+/** @typedef {{ grade: Grade, conviction: number, rounds: number, shady: number, abandoned: boolean, delegated: boolean, call: boolean }} DuelResult  what a duel handler receives; it may return `{ text }` for the end card */
 
-/** @typedef {{ grade: Grade, conviction: number, rounds: number, shady: number }} DuelResult  what a duel handler receives */
-
-// =========================================================== venues, activities ===
+// ---------------------------------------------------------------- venues ---
 
 /**
  * @typedef {object} Venue  data/venues.js
@@ -615,170 +707,136 @@
  * @property {string} name
  * @property {VenueType} type
  * @property {DistrictId} district
- * @property {[number, number]} at  world x, z of a junction of the street network
- * @property {number} [hq]  the stage whose headquarters this is
- * @property {boolean} [home]
- * @property {string} [rival]  the rival whose office this is
+ * @property {[number, number]} at a junction of the street network, world metres [x, z]
  * @property {string} blurb
+ * @property {boolean} [home] the founder's house
+ * @property {number} [hq] the stage whose headquarters this is
+ * @property {RivalId} [rival] the rival whose headquarters this is
+ * @property {boolean} [night] opens after dark
+ * @property {number} [minStage] offers nothing before this stage
  */
 
 /**
- * One thing the founder can do at a venue, as the interface shows it (selectors.activitiesAt).
- * Done with `{ type: 'venue/do', activity: id, option? }` while standing at the venue; the venues
- * system charges `cost` after a successful run.
+ * One thing to do at a venue, as `selectors.activitiesAt(state, venueId, env)` returns it.
  * @typedef {object} ActivityView
- * @property {string} id  'system/name'
+ * @property {string} id the activity id for `venue/do` (`system/name`)
  * @property {VenueId} venue
+ * @property {ActivityGroup} group
+ * @property {HomeSpot} [spot] at home: where in the house it happens
  * @property {string} label
  * @property {string} hint
- * @property {{ energy: number, cash: number }} cost
+ * @property {{ energy: number, cash: number, personal: number }} cost charged by the venues system after `run` succeeds
  * @property {boolean} enabled
- * @property {string} [reason]  why not, when disabled
+ * @property {string} [reason] why not, when disabled
  * @property {Tone} tone
- * @property {string} [badge]
- * @property {HomeSpot} [spot]  where in the garage it lives
- * @property {{ energy?: number, stress?: number }} [gain]
- * @property {{ id: string, label: string, hint?: string, enabled: boolean, reason?: string }[]} [options]  pick one and pass its id as `option`
+ * @property {string} [badge] a short marker ("new", "3 waiting")
+ * @property {{ id: string, label: string, hint?: string, enabled: boolean, reason?: string, cost?: object }[]} [options] pick one with `payload.option`
+ * @property {boolean} [needsOption] `venue/do` is refused without `payload.option` (otherwise the first enabled option is the default)
+ * @property {{ energy?: number, stress?: number }} [gain] what it gives back
+ * @property {number} [pushThrough] energy missing: doing it anyway costs this much stress
+ * @property {boolean} [call] can also be done by phone (`venue/call`)
  */
 
 /**
- * A venue activity as a system registers it.
+ * A venue activity as a system declares it (`export const venueActivities = [...]`).
  * @typedef {object} VenueActivity
- * @property {string} id  'system/name'
- * @property {(state: GameState, venue: Venue, env: Env) => boolean} where  is it offered here?
- * @property {(state: GameState, venue: Venue, env: Env) => Omit<ActivityView, 'id' | 'venue'>} describe
- * @property {(state: GameState, venue: Venue, payload: { option?: string, [extra: string]: any }, env: Env) => ActionResult} run
+ * @property {string} id static, `system/name`, unique across systems
+ * @property {ActivityGroup} group static
+ * @property {HomeSpot} [spot] static; needed when the activity is offered at home
+ * @property {boolean} [call] false: never by phone, even in a phone group (meet, deal, recruit)
+ * @property {(state: GameState, venue: Venue, env: Env) => boolean} where is it offered at this venue (pure)
+ * @property {(state: GameState, venue: Venue, env: Env) => { label: string, hint?: string, cost?: { energy?: number, cash?: number, personal?: number },
+ *   enabled?: boolean, reason?: string, tone?: Tone, badge?: string, options?: object[], needsOption?: boolean, gain?: object }} describe pure: no dice, no writes
+ * @property {(state: GameState, venue: Venue, payload: { option?: string }, env: Env) => ActionResult | void} run do it; do NOT charge the cost on the label
  */
 
-// ====================================================== effects, conditions ===
+// ------------------------------------------------- effects and conditions ---
 
 /**
- * One effect of the small language of effects.js (`applyEffects(state, effects, env)`); the keys
- * are those of `effects.EFFECTS`. A function `(state, env) => void` is also accepted.
- * @typedef {(
- *   | { cash: number } | { cashWeeks: number } | { personalCash: number }
- *   | { rep: Partial<Record<RepTrack, number>> } | { scrutiny: number, cause?: string }
- *   | { stat: Partial<StatBlock> } | { xp: Partial<StatBlock> } | { energy: number } | { stress: number }
- *   | { morale: number } | { hype: number } | { awareness: number } | { customers: number } | { customersPct: number }
- *   | { quality: number } | { bugs: number } | { insight: number } | { buildPoints: number }
- *   | { relation: { rival: RivalId | 'any', by: number } } | { relationship: { sam?: number, ray?: number, friends?: number } }
- *   | { flag: string } | { unflag: string } | { choice: Record<string, string> } | { warmth: number } | { confidence: number }
- *   | { investor: { id: InvestorId | 'any', by: number } } | { candidate: { role?: Role, skill?: number, exec?: boolean, from?: string } }
- *   | { angel: { name: string, amount: number } } | { join: 'sam' } | { nova: 'built' } | { lab: { capability?: number, alignment?: number } }
- *   | { layoff: number } | { ending: EndingId } | { mission: string } | { event: string }
- *   | { news: string | { source: NewsSource, text: string, tone?: Tone } } | { toast: string, tone?: Tone } | { happen: [string, object?] }
- *   | { chance: number, then?: Effect[], else?: Effect[] } | { if: Condition, then?: Effect[], else?: Effect[] }
- *   | ((state: GameState, env: Env) => void)
- * )} Effect
+ * An effect is an object with one key (plus arguments), a list of effects, or a function
+ * `(state) => void`. `effects.applyEffects(state, effects)` applies them; they never fail and never
+ * check affordability. The keys are those of effects.js EFFECTS plus every system's `effects`
+ * export (`effects.effectTable()` lists them): cash, cashWeeks, personalCash, rep, scrutiny, stat,
+ * xp, energy, stress, morale, hype, awareness, customers, customersPct, quality, bugs, insight,
+ * buildPoints, relation, relationship, flag, unflag, choice, warmth, confidence, investor,
+ * candidate, angel, join, nova, lab, layoff, ending, mission, event, news, toast, happen, chance,
+ * if; from systems: coup, sharePrice (funding), candor (story).
+ * @typedef {object | Function} Effect
+ */
+/** @typedef {number | string | boolean | { gte?: number, gt?: number, lte?: number, lt?: number, eq?: any, ne?: any, in?: any[] }} Rule  a bare value means "equals" (numbers: "at least") */
+/**
+ * A condition is an object whose keys must all hold, `true`/`false`/`null`, or a function
+ * `(state, env) => boolean`. `effects.check(state, condition, env?)`. The keys are those of
+ * effects.js CONDITIONS plus every system's `conditions` export (`effects.conditionTable()`):
+ * stage, week, cash, personalCash, customers, mrr, pmf, hype, scrutiny, valuation, teamSize,
+ * morale, energy, stress, runway, act, round, industry, phase, flag, has, at, night, rival,
+ * mission, choice, all, any, not; from systems: candor, warmth (story).
+ * @typedef {boolean | null | object | Function} Condition
  */
 
-/** @typedef {number | string | boolean | { gte?: number, gt?: number, lte?: number, lt?: number, eq?: any, ne?: any }} Rule  a bare number means "at least" */
+// ------------------------------------------------------------ the network ---
 
 /**
- * A condition of effects.js (`check(state, condition, env)`): every key must hold. The keys are
- * those of `effects.CONDITIONS`, plus `path` with comparators. `null`, `{}` and `true` always
- * hold; a function `(state, env) => boolean` is also accepted.
- * @typedef {boolean | null | ((state: GameState, env: Env) => boolean) | {
- *   stage?: Rule, week?: Rule, cash?: Rule, personalCash?: Rule, customers?: Rule, mrr?: Rule, pmf?: Rule, hype?: Rule, scrutiny?: Rule,
- *   valuation?: Rule, teamSize?: Rule, morale?: Rule, energy?: Rule, stress?: Rule, runway?: Rule, act?: Rule,
- *   round?: RoundId | { gte?: RoundId, gt?: RoundId, lte?: RoundId, lt?: RoundId },
- *   industry?: Industry | Industry[], phase?: EconomyPhase | EconomyPhase[], flag?: string,
- *   has?: HasKey | HasKey[], at?: VenueId | VenueId[], night?: boolean,
- *   rival?: RivalId | { id: RivalId, relation?: Rule }, mission?: string | { id: string, state?: string }, choice?: Record<string, string>,
- *   all?: Condition[], any?: Condition[], not?: Condition,
- *   path?: string, gte?: number, gt?: number, lte?: number, lt?: number, eq?: any, ne?: any
- * }} Condition
- */
-/** @typedef {'product' | 'launched' | 'public' | 'lab' | 'duel' | 'gateReady' | 'sam' | 'nova' | 'investors' | 'conflict'} HasKey */
-
-// ================================================================== public ===
-
-/**
- * What other founders in the city see of a company (public.js). Under 1 KB as JSON.
+ * What other players see of a company (`selectors.publicSnapshot(state, where?)`; what arrives is
+ * cleaned by public.js `sanitizePublic`, which returns null for anything unusable).
  * @typedef {object} PublicSnapshot
- * @property {number} v  PUBLIC_VERSION
+ * @property {number} v [PUBLIC_VERSION]
  * @property {string} company
  * @property {string} founder
  * @property {Industry} industry
- * @property {string} color
+ * @property {string} color '#rrggbb'
  * @property {string} glyph
  * @property {string} shape
- * @property {number} stage  1..7
+ * @property {number} stage 1..7
  * @property {number} valuation
  * @property {number} netWorth
  * @property {number} mrr
  * @property {number} week
- * @property {number | null} lab  capability 0..100 once the lab is built
+ * @property {number[]} stageWeeks
+ * @property {number[]} netWorthAt one sample per 24 weeks, at most 20
+ * @property {string | null} away a venue id, 'road', or null when at home
+ * @property {string | null} hq
+ * @property {number | null} lab capability when the lab is built
  * @property {EndingId | null} ending
- * @property {string} headline  the latest news about the company, at most 90 characters
+ * @property {string} headline
  * @property {boolean} sandbox
  */
 
-// ================================================================= systems ===
+// ------------------------------------------------------- the module shape ---
 
 /**
- * A system module (systems/*.js, registered in registry.js). Everything but `id` is optional.
- * A system owns its slice of the state; others use its exported readers and mutators.
+ * What a system module (systems/*.js) may export. Only `id`, `TUNING` and `migrate` are needed;
+ * everything else is collected by the registry when present, and the same key from two modules
+ * throws at first use. A system builder adds an action, an activity, a selector, an effect, a
+ * modal handler, a duel handler, a happening, a bot step or a phone-app rule by exporting it:
+ * no frozen file is edited.
  *
  * @typedef {object} SystemModule
- * @property {SystemId | 'debug'} id
- * @property {object} [TUNING]  every number a balancer may want to change
- * @property {(state: GameState, options: GameOptions) => void} [init]  create the slice in a fresh state (no company yet)
- * @property {(state: GameState, payload: CreateCompanyPayload) => string | null | void} [checkCreate]  a reason to refuse the company, if any
- * @property {(state: GameState, payload: CreateCompanyPayload) => void} [onCompanyCreated]  create the company's part of the slice
- * @property {(state: GameState, t: TickInfo) => void} [tick]  one week; called in registry order
- * @property {(state: GameState, list: { type: string, data: object }[]) => void} [onHappenings]  react to what happened in this act or tick
- * @property {(state: GameState) => void} [migrate]  fill in what an older save lacks (called on every load)
- * @property {(state: GameState, kind: 'ngPlus' | 'again') => object | void} [carry]  what survives a restart, merged into `options.carry`
- * @property {Record<string, (state: GameState, action: Action, env: Env) => ActionResult>} [actions]  by action type
- * @property {Record<string, (state: GameState, duel: DuelState, result: DuelResult, env: Env) => ({ text?: string } | void)>} [duelHandlers]
- *   by `duel.handler`; called once when the duel ends
- * @property {Record<string, (state: GameState, modal: ModalSpec, choiceId: string, env: Env) => ActionResult | void>} [choiceHandlers]
- *   by `modal.handler`; a refusal keeps the modal open
+ * @property {SystemId} id
+ * @property {object} TUNING every balance number of the system
+ * @property {(state: GameState, options: GameOptions) => void} [init] create the system's slices of a new game
+ * @property {(state: GameState) => void} migrate fill in what an older save lacks (called by deserialize)
+ * @property {(state: GameState, payload: CreateCompanyPayload) => string | void} [checkCreate] a sentence refuses the creation
+ * @property {(state: GameState, payload: CreateCompanyPayload) => void} [onCompanyCreated] create the system's slice of the company
+ * @property {(state: GameState, kind: 'ngPlus' | 'again') => object | void} [carry] what a restart keeps (handed to `init` as `options.carry[id]`)
+ * @property {(state: GameState, t: TickInfo) => void} [tick] one week, in registry order
+ * @property {(state: GameState, batch: Happening[]) => void} [onHappenings] after an action and at the end of a tick
+ * @property {(state: GameState, stage: number, options: { headStart?: boolean, debug?: boolean }) => void} [setup] make the slice look like a company at the start of `stage`
+ * @property {(state: GameState) => { id: string, tone: Tone, text: string, venue?: VenueId, app?: AppId }[]} [alerts] for `selectors.alerts`
+ * @property {Record<string, (state: GameState, action: object, env: Env) => ActionResult | void>} [actions] `system/verb` → handler
+ * @property {Record<string, (state: GameState, modal: ModalSpec, choiceId: string) => ActionResult | void>} [choiceHandlers] `system/name` → handler
+ * @property {Record<string, (state: GameState, duel: DuelState, result: DuelResult) => { text?: string } | void>} [duelHandlers] `system/name` → handler
+ * @property {Record<string, { label: string }>} [duelKinds] extra duel kinds
  * @property {VenueActivity[]} [venueActivities]
+ * @property {string[]} [happenings] the happening types this system raises (`domain.verb`)
+ * @property {Record<string, (state: GameState, value: any, effect: object) => void>} [effects]
+ * @property {Record<string, (state: GameState, value: any, env: Env) => boolean>} [conditions]
+ * @property {Record<string, (state: GameState, ...args: any[]) => any>} [selectors] merged into the barrel's `selectors`; must be pure
+ * @property {Record<string, number | ((state: GameState) => boolean)>} [unlocks] extra keys for `selectors.unlocked` (a stage, or a rule)
+ * @property {Record<string, number | ((state: GameState) => boolean)>} [apps] when a phone app opens (a stage, or a rule); every id of APPS has exactly one
+ * @property {object[]} [events] event deck entries (the EventDef shape of data/events.js)
+ * @property {Record<string, object[]>} [headlines] happening type → headline templates (the shape of data/news.js HEADLINES)
+ * @property {object[]} [tips] Nova's tips (the shape of data/nova.js TIPS)
+ * @property {{ competent?: Function, passive?: Function, reckless?: Function, bootstrap?: Function, spare?: Function,
+ *   answers?: Record<string, (state: GameState, modal: ModalSpec, policy: Policy) => string> }} [bot] steps `(state, api)` run by bot.js once a week
  */
-
-// ============================================================== happenings ===
-
-/**
- * The bus: `kit.happen(state, type, data)` during an action or a tick; afterwards the engine
- * hands the list to every system's `onHappenings` (news writes headlines from it, story ticks
- * off objectives, founder hands out XP). `data` is plain JSON; fields ending in `Text` are
- * ready-formatted for headline templates.
- *
- * company.created  { name, industry }                 stage.ready      { stage, venue }
- * stage.up         { stage, stageName, venue, hqName } game.ended       { id, title }
- * founder.did      { what, customers? }               founder.levelUp  { stat, level }
- * founder.burnout  { weeks }                          founder.paid     { amount, why }
- * relationship.strained { who }                       angel.invested   { name, amount }
- * angel.resolved   { name, amount, returns }          life.bought      { id, kind, name, price }
- * life.donated     { amount, cause }                  life.getaway     { id, name, weeks }
- * product.built    { product }                        product.shipped  { feature, featureId, level }
- * product.launched { product, venue, score, first }   product.line     { product }
- * product.insight  { featureId, feature, desire }     market.backlash  {}
- * deal.won         { name, mrr, weeks }               team.hired       { id, name, title, role }
- * team.grew        { role, count }                    team.quit        { id, name }
- * team.poached     { id, name, rival? }               team.layoffs     { count }
- * insolvency.started {}                               insolvency.rescued { option? }
- * investor.met     { investor, id }                   pitch.won        { investor, investorId, amount, grade }
- * pitch.lost       { investor, investorId }           round.closed     { investor, investorId, round, amount, amountText, postMoney, postText }
- * company.public   { price, priceText, raised }       company.sold     { buyer, price, priceText, payout }
- * board.voteWon    { grade }                          duel.won / duel.lost { kind, grade, opponent }
- * rival.appeared   { id, rival, rivalFounder }        rival.allied     { id, rival }
- * conflict.started { id, conflictType, conflictName, rival, attackerName, defenderName }
- * conflict.ended   { id, conflictType, conflictName, rival, playerWon, attackerName, defenderName, winnerName }
- * scrutiny.level   { level, levelName, from }         scrutiny.fine    { amount }
- * scrutiny.responded { option }                       scrutiny.cleared {} · scrutiny.story {}
- * lab.started      { weeks }                          lab.built        {}
- * lab.incident     { incidents }                      lab.milestone    { who, rival?, capability, distance }
- * economy.phase    { phase, from, phaseName }         economy.warning  { phase, next }
- * event.started    { event }                          event.chosen     { event, choice }
- * story.act        { act, title }                     story.chose      { choice, option }
- * mission.started / mission.done / mission.failed { id, title }  nova.built {}
- * travel.arrived   { venue, first }                   venue.did        { venue, activity }
- * peer.milestone   { peer, peerFounder, peerCompany, stage, stageName }
- *
- * @typedef {string} HappeningType
- */
-
-export {};

@@ -29,7 +29,7 @@ export const TUNING = {
 
 /** @param {import('../types.js').GameState} state */
 export function init(state) {
-  state.events = { pending: [], located: [], seen: {}, cooldowns: {}, nextWeek: TUNING.firstWeek };
+  state.events = { pending: [], located: [], seen: {}, cooldowns: {}, nextWeek: TUNING.firstWeek, lastBlocking: -99 };
 }
 
 export function migrate(state) {
@@ -37,6 +37,7 @@ export function migrate(state) {
   e.located ??= [];
   e.seen ??= {};
   e.cooldowns ??= {};
+  e.lastBlocking ??= -99;
   e.nextWeek ??= state.week + TUNING.gap[0];
 }
 
