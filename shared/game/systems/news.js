@@ -4,7 +4,7 @@
 import { CAPS, NEWS_SOURCES } from '../constants.js';
 import { HEADLINES, AMBIENT } from '../data/news.js';
 import { industry } from '../data/industries.js';
-import { emit, id as newId, pick, chance, capStart } from '../kit.js';
+import { emit, uid as newId, pick, chance, capStart } from '../kit.js';
 import { fill, money } from '../format.js';
 
 export const id = 'news';

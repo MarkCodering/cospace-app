@@ -5,7 +5,8 @@ import { TRADEOFFS, BUILD_KINDS, LAUNCH_VENUES, UNLOCKS } from '../constants.js'
 import { industry, segment } from '../data/industries.js';
 import { featuresFor, feature, MAX_FEATURE_LEVEL } from '../data/features.js';
 import { makeRng } from '../rng.js';
-import { clamp, round, happen, toast, celebrate, fail, ok, id as newId, pick, int, isText } from '../kit.js';
+import { BRANDS } from '../data/brands.js';
+import { clamp, round, happen, toast, celebrate, fail, ok, uid as newId, pick, int, isText, note, cleanText, own } from '../kit.js';
 import { money } from '../format.js';
 import * as team from './team.js';
 import * as market from './market.js';
@@ -16,8 +17,12 @@ import * as scrutiny from './scrutiny.js';
 export const id = 'product';
 
 export const TUNING = {
-  /** Build points an MVP needs, before the industry's R&D multiplier. */
-  mvpPoints: 60,
+  /** The MVP is this many weeks of work in every industry; each hack sprint at the desk takes a week off (G.3). */
+  mvpWeeks: 3,
+  /** Building the first thing customers asked for is felt at once: PMF jumps by this much, once. */
+  desireBonus: 15,
+  /** What a founder's hack sprint adds once the MVP exists: build points. */
+  hack: { points: 5, perTech: 1.4 },
   polishPoints: 40,
   bugfixPoints: 25,
   product2Points: 400,
@@ -39,13 +44,13 @@ export const TUNING = {
   pmf: { quality: 0.35, coverage: 45, priceFit: 15, bugs: 0.3, base: 5, speed: 0.12 },
   bugsPerWeek: 0.25, // bugs creep in as customers find them
   launch: {
-    chirper: { name: 'A Chirper post', cash: 0, energy: 10, awareness: 6, hype: 8, minStage: 1 },
-    hackathon: { name: 'A hackathon demo', cash: 500, energy: 20, awareness: 10, hype: 14, minStage: 1 },
-    keynote: { name: 'A Demo Dome keynote', cashWeeks: 2, energy: 30, awareness: 22, hype: 30, minStage: 3 },
+    social: { name: `A ${BRANDS.social.name} post`, cash: 0, energy: 8, awareness: 6, hype: 8, minStage: 1 },
+    hackathon: { name: 'A hackathon demo', cash: 500, energy: 15, awareness: 10, hype: 14, minStage: 1 },
+    keynote: { name: 'A Demo Dome keynote', cashWeeks: 2, energy: 25, awareness: 22, hype: 30, minStage: 3 },
   },
   relaunchWeeks: 12,
-  talk: { energy: 10 },
-  hackathon: { energy: 25, points: 20 },
+  talk: { energy: 8 },
+  hackathon: { energy: 15, points: 20 },
 };
 
 // -------------------------------------------------------------- lifecycle ---
@@ -67,15 +72,34 @@ export function makeIdea(industryId, idea = {}, seed = 1) {
   const problem = text(idea.problem, parts.problems);
   const solution = text(idea.solution, parts.solutions);
   const seg = segment(industryId, idea.segment);
-  const name = `${pick(rng, parts.prefixes)}${pick(rng, parts.suffixes)}`;
+  const name = cleanText(idea.name, 28) ?? `${pick(rng, parts.prefixes)}${pick(rng, parts.suffixes)}`;
   return { name, pitch: `${name}: ${solution} for ${seg.name.toLowerCase()}, because ${problem}.`, idea: { problem, segment: seg.id, solution } };
+}
+
+/**
+ * Three idea cards for the creation screen: `[{ name, pitch, idea: { problem, segment, solution } }]`.
+ * Pure: the same game seed, industry and re-roll number always give the same three cards, so
+ * nothing has to be stored while the player browses. Pass a card's `idea` (and `name` as
+ * `productName`) to `create/company`.
+ */
+export function ideaCards(seed, industryId, reroll = 0) {
+  const ind = industry(industryId);
+  if (!ind) return [];
+  const rng = makeRng(`cards:${industryId}:${seed}:${Math.max(0, Math.trunc(Number(reroll) || 0))}`);
+  const parts = ind.nameParts;
+  return ind.segments.map((seg, i) => {
+    const problem = int(rng, 0, parts.problems.length - 1);
+    const solution = int(rng, 0, parts.solutions.length - 1);
+    return makeIdea(industryId, { problem, solution, segment: seg.id }, `${seed}:${reroll}:${i}`);
+  });
 }
 
 /** @param {import('../types.js').GameState} state */
 export function onCompanyCreated(state, payload = {}) {
-  const made = makeIdea(state.company.industry, payload.idea, state.seed);
+  const idea = payload.idea && typeof payload.idea === 'object' ? payload.idea : {};
+  const made = makeIdea(state.company.industry, { ...idea, name: payload.productName ?? idea.name }, state.seed);
   state.company.product = {
-    name: isText(payload.productName, 28) ? payload.productName.trim() : made.name,
+    name: made.name,
     pitch: made.pitch,
     idea: made.idea,
     built: false,
@@ -103,13 +127,19 @@ export function migrate(state) {
 /** @param {import('../types.js').GameState} state */
 export function tick(state) {
   const p = state.company.product;
-  addBuildPoints(state, buildPointsPerWeek(state));
+  // The MVP takes weeks, not points: one week of work per week, whatever the industry.
+  if (p.queue[0]?.kind === 'mvp') workOnMvp(state, founder.unavailable(state) ? 0 : 1);
+  else addBuildPoints(state, buildPointsPerWeek(state));
   if (p.built) {
     if (p.launched) p.bugs = round(clamp(p.bugs + TUNING.bugsPerWeek * (1 + state.company.market.customers / 50_000), 0, 100), 2);
     const target = pmfTarget(state);
-    p.pmf = round(clamp(p.pmf + (target - p.pmf) * TUNING.pmf.speed, 0, 100), 2);
+    const step = round((target - p.pmf) * TUNING.pmf.speed, 2);
+    p.pmf = round(clamp(p.pmf + step, 0, 100), 2);
+    for (const part of pmfParts(state)) note(state, 'pmf', part.label, (part.value / Math.max(1, target)) * step);
   }
 }
+
+export const happenings = ['product.built', 'product.shipped', 'product.line', 'product.insight', 'product.launched'];
 
 // ---------------------------------------------------------------- readers ---
 
@@ -143,6 +173,19 @@ export function pmfTarget(state) {
   return clamp(p.quality * P.quality + coverage(state) * P.coverage + market.priceFit(state) * P.priceFit - p.bugs * P.bugs + P.base, 0, 100);
 }
 
+/** What PMF is made of right now: `[{ id, label, value }]` (the values add up to where PMF is heading, before clamping). */
+export function pmfParts(state) {
+  const p = state.company.product;
+  const P = TUNING.pmf;
+  return [
+    { id: 'quality', label: 'Product quality', value: round(p.quality * P.quality, 1) },
+    { id: 'coverage', label: 'Features customers want', value: round(coverage(state) * P.coverage, 1) },
+    { id: 'price', label: 'Price fit', value: round(market.priceFit(state) * P.priceFit, 1) },
+    { id: 'bugs', label: 'Bugs', value: round(-p.bugs * P.bugs, 1) },
+    { id: 'base', label: 'Novelty', value: P.base },
+  ];
+}
+
 /** Product-market fit, 0..100. */
 export function pmf(state) {
   return state.company?.product?.pmf ?? 0;
@@ -151,7 +194,7 @@ export function pmf(state) {
 /** Build points a queue item of this kind needs. */
 export function pointsFor(state, kind, featureId) {
   const rd = industry(state.company.industry).rdWeeks;
-  if (kind === 'mvp') return Math.round(TUNING.mvpPoints * rd);
+  if (kind === 'mvp') return TUNING.mvpWeeks; // weeks of work, not build points
   if (kind === 'polish') return Math.round(TUNING.polishPoints * rd * (1 + state.company.product.quality / 60));
   if (kind === 'bugfix') return Math.round(TUNING.bugfixPoints * rd);
   if (kind === 'product2') return Math.round(TUNING.product2Points * rd * (1 + state.company.products.length));
@@ -203,10 +246,40 @@ export function queueWeeks(state) {
 
 // --------------------------------------------------------------- mutators ---
 
-/** Put build points into the queue (the weekly work, founder hacking, hackathons). */
+/** Do `weeks` weeks of work on the MVP at the head of the queue. */
+function workOnMvp(state, weeks) {
+  const p = state.company.product;
+  const item = p.queue[0];
+  if (item?.kind !== 'mvp' || !(weeks > 0)) return;
+  item.done = round(Math.min(item.need, item.done + weeks), 2);
+  if (item.done >= item.need) {
+    p.queue.shift();
+    finishItem(state, item);
+  }
+}
+
+/**
+ * The founder's own hack sprint (founder.js calls this and spends the energy): a week off the
+ * MVP, or build points for whatever is at the head of the queue.
+ * @returns {{ points: number, weeks: number }}
+ */
+export function founderHack(state) {
+  const p = state.company.product;
+  if (p.queue[0]?.kind === 'mvp') {
+    workOnMvp(state, 1);
+    return { points: 0, weeks: 1 };
+  }
+  const bonus = state.founder.background === 'dropout' ? 1.15 : 1;
+  const points = round((TUNING.hack.points + founder.stat(state, 'tech') * TUNING.hack.perTech) * bonus, 1);
+  addBuildPoints(state, points);
+  return { points, weeks: 0 };
+}
+
+/** Put build points into the queue (the weekly work, founder hacking, hackathons). The MVP only moves by weeks of work. */
 export function addBuildPoints(state, points) {
   const p = state.company.product;
   let left = points;
+  if (p.queue[0]?.kind === 'mvp') return workOnMvp(state, Math.min(1, points / 20));
   while (left > 0 && p.queue.length) {
     const item = p.queue[0];
     const used = Math.min(left, item.need - item.done);
@@ -232,6 +305,13 @@ function finishItem(state, item) {
   } else if (item.kind === 'feature') {
     const f = feature(c.industry, item.featureId);
     p.features[item.featureId] = item.level;
+    if (p.insights[item.featureId] && !p.desireBuilt) {
+      // The first time you build what customers asked for, they notice at once.
+      p.desireBuilt = true;
+      p.pmf = round(clamp(p.pmf + TUNING.desireBonus, 0, 100), 2);
+      note(state, 'pmf', `Built what customers asked for: ${f.name}`, TUNING.desireBonus);
+      toast(state, `Customers asked for ${f.name} and got it: product-market fit +${TUNING.desireBonus}.`, 'good');
+    }
     p.quality = round(clamp(p.quality + f.quality + trade.quality, 0, 100), 1);
     p.bugs = round(clamp(p.bugs + trade.bugs, 0, 100), 1);
     happen(state, 'product.shipped', { feature: f.name, featureId: f.id, level: item.level });
@@ -243,11 +323,31 @@ function finishItem(state, item) {
     p.bugs = round(clamp(p.bugs - TUNING.bugfix, 0, 100), 1);
     toast(state, 'A pile of bugs is gone.', 'good');
   } else if (item.kind === 'product2') {
-    const made = makeIdea(c.industry, {}, `${state.seed}:${c.products.length + 2}`);
-    c.products.push({ name: made.name, pitch: made.pitch, quality: round(p.quality * 0.8), launched: true });
-    happen(state, 'product.line', { product: made.name });
-    toast(state, `A new product line is live: ${made.name}.`, 'good');
+    addLine(state, {});
   }
+}
+
+/**
+ * Add a product line (a second product, or one that came with an acquisition).
+ * @param {{ name?: string, pitch?: string, quality?: number }} spec
+ */
+export function addLine(state, spec = {}) {
+  const c = state.company;
+  const made = makeIdea(c.industry, { name: spec.name }, `${state.seed}:${c.products.length + 2}`);
+  const line = { name: made.name, pitch: spec.pitch ?? made.pitch, quality: round(clamp(spec.quality ?? c.product.quality * 0.8, 0, 100)), launched: true };
+  c.products.push(line);
+  happen(state, 'product.line', { product: line.name });
+  toast(state, `A new product line is live: ${line.name}.`, 'good');
+  return line;
+}
+
+/** Give the product a feature at a level without building it (an acquisition, an event). */
+export function grantFeature(state, featureId, level = 1) {
+  const c = state.company;
+  const f = feature(c.industry, featureId);
+  if (!f) return false;
+  c.product.features[featureId] = clamp(Math.max(c.product.features[featureId] ?? 0, Math.round(level)), 0, MAX_FEATURE_LEVEL);
+  return true;
 }
 
 /** Reveal what the segment wants: `n` hidden desires become insights. Returns the features revealed. */
@@ -258,9 +358,9 @@ export function addInsight(state, n = 1) {
   for (let i = 0; i < n; i++) {
     const hidden = featuresFor(c.industry).filter((f) => !c.product.insights[f.id]);
     if (!hidden.length) break;
-    // Customers talk most about what they want most.
-    hidden.sort((a, b) => (seg.desires[b.id] ?? 0) - (seg.desires[a.id] ?? 0));
-    const found = hidden[int(state, 0, Math.min(1, hidden.length - 1))];
+    // Customers talk most about what they want most: no dice, always the strongest wish still hidden.
+    hidden.sort((a, b) => (seg.desires[b.id] ?? 0) - (seg.desires[a.id] ?? 0) || (a.id < b.id ? -1 : 1));
+    const found = hidden[0];
     c.product.insights[found.id] = true;
     revealed.push(found.id);
     happen(state, 'product.insight', { featureId: found.id, feature: found.name, desire: seg.desires[found.id] ?? 0 });
@@ -292,9 +392,10 @@ function startBuild(state, action) {
   } else if (!p.built) {
     return fail('Build the MVP first.');
   }
-  const item = { id: newId(state, 'b'), kind, need: 0, done: 0 };
+  // Everything is checked before anything is written (also the id counter).
+  const item = { id: null, kind, need: 0, done: 0 };
   if (kind === 'feature') {
-    const view = featureViews(state).find((f) => f.id === action.feature);
+    const view = typeof action.feature === 'string' ? featureViews(state).find((f) => f.id === action.feature) : null;
     if (!view) return fail('That feature is not on the roadmap.');
     if (!view.available) return fail(view.reason);
     item.featureId = view.id;
@@ -309,6 +410,7 @@ function startBuild(state, action) {
     if (p.queue.some((q) => q.kind === 'product2')) return fail('A new product line is already in the works.');
   }
   item.need = pointsFor(state, kind, item.featureId);
+  item.id = newId(state, 'b');
   p.queue.push(item);
   return ok({ id: item.id, need: item.need });
 }
@@ -330,28 +432,28 @@ function setTradeoff(state, action) {
 /** What a launch would cost and whether it can happen now. */
 export function launchOption(state, where) {
   const c = state.company;
-  const def = TUNING.launch[where];
+  const def = own(TUNING.launch, where);
+  if (!def) return { id: where, name: '', cash: 0, energy: 0, enabled: false, reason: 'That is not a way to launch.' };
   const cash = def.cashWeeks ? Math.round(finance.weekOfMoney(state) * def.cashWeeks) : def.cash;
   let reason;
   if (!c.product.built) reason = 'There is nothing to launch yet.';
   else if (c.stage < def.minStage) reason = 'The Demo Dome does not book garage startups. Reach the Seed stage.';
   else if (c.product.launched && state.week - c.product.launchWeek < TUNING.relaunchWeeks) reason = 'You launched recently. Let the last one breathe.';
   else if (where === 'keynote' && state.location.at !== 'demo-dome') reason = 'A keynote happens on stage at the Demo Dome.';
-  else if (where === 'hackathon' && !['mission-cowork', 'the-hive', 'university'].includes(state.location.at)) reason = 'Hackathons run at co-working spaces and the university.';
+  else if (where === 'hackathon' && !['mission-cowork', 'standup-works', 'university'].includes(state.location.at)) reason = 'Hackathons run at co-working spaces and the university.';
   else if (!finance.canAfford(state, cash)) reason = `It costs ${money(cash)}.`;
-  else if (state.founder.energy < def.energy) reason = 'You are too tired to go on stage.';
   return { id: where, name: def.name, cash, energy: def.energy, enabled: !reason, reason };
 }
 
 function launch(state, action) {
   const c = state.company;
   const p = c.product;
-  const where = action.venue ?? 'chirper';
-  if (!LAUNCH_VENUES.includes(where)) return fail('Launch with a Chirper post, at a hackathon or with a keynote.');
+  const where = action.venue ?? 'social';
+  if (!LAUNCH_VENUES.includes(where)) return fail(`Launch with a ${BRANDS.social.name} post, at a hackathon or with a keynote.`);
   const option = launchOption(state, where);
   if (!option.enabled) return fail(option.reason);
   const def = TUNING.launch[where];
-  founder.spendEnergy(state, def.energy);
+  founder.exert(state, def.energy);
   finance.spend(state, option.cash, 'marketing');
   const first = !p.launched;
   const showmanship = 0.6 + founder.stat(state, 'charisma') * 0.06 + (state.founder.background === 'designer' ? 0.1 : 0);
@@ -375,7 +477,7 @@ export const actions = {
   'product/cancelBuild': cancelBuild,
   /** `product/setTradeoff { tradeoff }`: 'speed' | 'balanced' | 'quality'. */
   'product/setTradeoff': setTradeoff,
-  /** `product/launch { venue }`: 'chirper' (anywhere) | 'hackathon' (at a co-working space) | 'keynote' (at the Demo Dome). */
+  /** `product/launch { venue }`: 'social' (anywhere) | 'hackathon' (at a co-working space) | 'keynote' (at the Demo Dome). */
   'product/launch': launch,
 };
 
@@ -384,23 +486,25 @@ export const actions = {
 export const venueActivities = [
   {
     id: 'product/build',
+    group: 'work',
+    spot: 'desk',
     where: (state, v) => Boolean(v.home) && !state.company.product.built,
     describe: (state) => {
       const queued = state.company.product.queue.some((q) => q.kind === 'mvp');
       return {
         label: 'Start building the MVP',
-        hint: `About ${pointsFor(state, 'mvp')} build points. Hack on it at the desk to go faster.`,
+        hint: `About ${pointsFor(state, 'mvp')} weeks of work. Every hack sprint at the desk takes a week off.`,
         cost: { energy: 0, cash: 0 },
         enabled: !queued,
         reason: queued ? 'Already under way.' : undefined,
         tone: 'good',
-        spot: 'desk',
       };
     },
     run: (state) => startBuild(state, { kind: 'mvp' }),
   },
   {
     id: 'product/talkToCustomers',
+    group: 'work',
     where: (state, v) => ['cafe', 'landmark', 'cowork'].includes(v.type),
     describe: (state) => {
       const built = state.company.product.built;
@@ -424,6 +528,7 @@ export const venueActivities = [
   },
   {
     id: 'product/hackathon',
+    group: 'work',
     where: (state, v) => v.type === 'cowork' || v.type === 'university',
     describe: (state) => ({
       label: 'Join the hackathon',
@@ -441,7 +546,8 @@ export const venueActivities = [
   },
   {
     id: 'product/launchHackathon',
-    where: (state, v) => ['mission-cowork', 'the-hive', 'university'].includes(v.id),
+    group: 'company',
+    where: (state, v) => ['mission-cowork', 'standup-works', 'university'].includes(v.id),
     describe: (state) => {
       const o = launchOption(state, 'hackathon');
       // The launch action spends the energy and cash itself.
@@ -451,6 +557,7 @@ export const venueActivities = [
   },
   {
     id: 'product/launchKeynote',
+    group: 'company',
     where: (state, v) => v.id === 'demo-dome',
     describe: (state) => {
       const o = launchOption(state, 'keynote');
@@ -459,3 +566,106 @@ export const venueActivities = [
     run: (state) => launch(state, { venue: 'keynote' }),
   },
 ];
+
+// ------------------------------------------------------------- extensions ---
+
+/** `setup(state, stage)`: a product as far along as a company at this stage has one. */
+export function setup(state, stage) {
+  const c = state.company;
+  const p = c.product;
+  const shape = [
+    { quality: 0, pmf: 0, features: 0 },
+    { quality: 40, pmf: 30, features: 0 },
+    { quality: 55, pmf: 48, features: 1 },
+    { quality: 76, pmf: 74, features: 2 },
+    { quality: 84, pmf: 80, features: 3 },
+    { quality: 88, pmf: 82, features: 3 },
+    { quality: 90, pmf: 84, features: 3 },
+  ][stage - 1];
+  if (stage < 2) return;
+  p.built = true;
+  p.queue = [];
+  p.launched = true;
+  p.launchWeek ??= state.week;
+  p.quality = Math.max(p.quality, shape.quality);
+  p.pmf = Math.max(p.pmf, shape.pmf);
+  p.bugs = Math.min(p.bugs, 8);
+  for (const f of featuresFor(c.industry)) {
+    const level = Math.min(MAX_FEATURE_LEVEL, Math.max(p.features[f.id] ?? 0, shape.features));
+    if (level > 0) p.features[f.id] = level;
+    if (shape.features) p.insights[f.id] = true;
+  }
+  if (shape.features) p.desireBuilt = true;
+}
+
+export function alerts(state) {
+  const p = state.company.product;
+  if (p.built && p.queue.length === 0) return [{ id: 'idle', tone: 'info', text: 'Nothing is being built', app: 'product' }];
+  return [];
+}
+
+export const selectors = {
+  /** A product name and pitch for an idea (creation preview): see product.makeIdea. */
+  ideaPreview: (state, industryId, idea, seed) => makeIdea(industryId, idea, seed ?? state.seed),
+  /** Three idea cards for the creation screen: see product.ideaCards. `reroll` 0, 1, 2… gives other cards. */
+  ideaCards: (state, industryId, reroll = 0) => ideaCards(state.seed, industryId, reroll),
+  /**
+   * The Product app in one call: `{ name, pitch, built, launched, quality, bugs, pmf, pmfTarget, pmfParts,
+   * coverage, tradeoff, queue: [{ id, kind, name, need, done, weeks }], queueWeeks, pointsPerWeek,
+   * launches: [{ id, name, cash, energy, enabled, reason }], lines }`. Null without a company.
+   */
+  productView(state) {
+    if (!state.company) return null;
+    const p = state.company.product;
+    const pace = buildPointsPerWeek(state);
+    return {
+      name: p.name,
+      pitch: p.pitch,
+      built: p.built,
+      launched: p.launched,
+      quality: p.quality,
+      bugs: p.bugs,
+      pmf: p.pmf,
+      pmfTarget: p.built ? round(pmfTarget(state), 1) : 0,
+      pmfParts: p.built ? pmfParts(state) : [],
+      coverage: round(coverage(state), 3),
+      tradeoff: p.tradeoff,
+      queue: p.queue.map((q) => ({ id: q.id, kind: q.kind, name: q.name ?? q.kind, featureId: q.featureId, level: q.level, need: q.need, done: q.done, weeks: q.kind === 'mvp' ? Math.ceil(q.need - q.done) : pace > 0 ? Math.ceil((q.need - q.done) / pace) : null })),
+      queueWeeks: queueWeeks(state),
+      pointsPerWeek: pace,
+      launches: LAUNCH_VENUES.map((where) => launchOption(state, where)),
+      lines: state.company.products.map((line) => ({ ...line })),
+    };
+  },
+};
+
+export const bot = {
+  /** Start the MVP, hack on it, then keep the queue busy with what customers want. */
+  spare(state, api) {
+    const p = state.company.product;
+    if (!p.built && !p.queue.length) api.act({ type: 'product/startBuild', kind: 'mvp' });
+    if (!p.built && state.founder.energy >= 15) api.act({ type: 'founder/do', what: 'hack' });
+  },
+  competent(state, api) {
+    const p = state.company.product;
+    if (!p.built) return;
+    if (!p.launched) api.act({ type: 'product/launch', venue: 'social' });
+    if (p.queue.length < 2) {
+      const wanted = featureViews(state).filter((f) => f.available).sort((a, b) => (b.desire ?? 0.3) - (a.desire ?? 0.3) || a.points - b.points)[0];
+      if (p.bugs > 30) api.act({ type: 'product/startBuild', kind: 'bugfix' });
+      else if (wanted) api.act({ type: 'product/startBuild', kind: 'feature', feature: wanted.id });
+      else if (p.quality < 95) api.act({ type: 'product/startBuild', kind: 'polish' });
+    }
+  },
+  reckless(state, api) {
+    const p = state.company.product;
+    if (!p.built) return;
+    if (p.tradeoff !== 'speed') api.act({ type: 'product/setTradeoff', tradeoff: 'speed' });
+    if (!p.launched) api.act({ type: 'product/launch', venue: 'social' });
+    const wanted = featureViews(state).find((f) => f.available);
+    if (p.queue.length < 2 && wanted) api.act({ type: 'product/startBuild', kind: 'feature', feature: wanted.id });
+  },
+  bootstrap(state, api) {
+    bot.competent(state, api);
+  },
+};

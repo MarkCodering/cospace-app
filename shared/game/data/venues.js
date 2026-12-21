@@ -1,9 +1,11 @@
 // Every place the founder can go. `at` is an exact junction of the drivable
 // street network (src/driving/network.js), in metres east/north of the house;
 // the 3D city and the travel system are built from this list, and a test
-// checks every coordinate against the network. Ids are final.
+// checks every coordinate against the network (test/venues.test.js). Ids are
+// final. This file also holds the numbers of getting around (TRAVEL).
 
 import { HOME } from '../constants.js';
+import { BRANDS } from './brands.js';
 
 /**
  * @typedef {object} Venue
@@ -16,6 +18,7 @@ import { HOME } from '../constants.js';
  * @property {number} [hq] the stage whose lease is signed here (see STAGES in constants.js)
  * @property {true} [home] the house: the only venue you walk around in
  * @property {true} [night] only open at night (`env.night`)
+ * @property {number} [minStage] the venue has nothing to offer before this stage (the convention centre)
  * @property {import('../types.js').RivalId} [rival] the rival whose headquarters this is
  */
 
@@ -50,14 +53,16 @@ export const VENUES = [
     blurb: 'Twelve weeks, a little money and a lot of advice, ending on stage at the Demo Dome. Applications are always "closing soon".' },
 
   // ---------------------------------------------------------- SoMarket ---
-  { id: 'the-hive', name: 'The Hive', type: 'cowork', district: 'somarket', at: [104, -1105], hq: 3,
+  { id: 'standup-works', name: BRANDS.cowork.name, type: 'cowork', district: 'somarket', at: [104, -1105], hq: 3,
     blurb: 'Twenty desks under exposed pipes, a gong for closed deals, and neighbours who will copy your pricing page by Friday.' },
   { id: 'somarket-office', name: 'One SoMarket Plaza', type: 'hq', district: 'somarket', at: [294, -1435], hq: 4,
     blurb: 'A whole floor on SoMarket Avenue with your logo in the lobby. Room for 120 people and one very loud espresso machine.' },
   { id: 'demo-dome', name: 'The Demo Dome', type: 'arena', district: 'somarket', at: [629, -1650],
     blurb: 'The arena for keynotes, demo days and launches. Two thousand seats, one clicker, no second takes.' },
-  { id: 'techcrunchy', name: 'TechCrunchy Newsroom', type: 'media', district: 'somarket', at: [493, -1514],
-    blurb: 'Where launches become headlines and headlines become screenshots on Chirper. They love a scoop and adore a scandal.' },
+  { id: 'newsroom', name: `${BRANDS.press.name} Newsroom`, type: 'media', district: 'somarket', at: [493, -1514],
+    blurb: `Where launches become headlines and headlines become screenshots on ${BRANDS.social.name}. They love a scoop and adore a scandal.` },
+  { id: 'convention-center', name: 'Bayside Expo Hall', type: 'convention', district: 'somarket', at: [962, -1593], minStage: 4,
+    blurb: 'Trade shows, user conferences and a carpet that has seen every lanyard in the industry. Booths are for companies with something to announce.' },
   { id: 'somarket-cafe', name: 'Burn Rate Coffee', type: 'cafe', district: 'somarket', at: [137, -1312],
     blurb: 'Nine-dollar pour-overs and the best-connected queue in the city. Half the term sheets in town started at the pastry case.' },
   { id: 'unicorn-tower', name: 'The Unicorn Tower', type: 'landmark', district: 'somarket', at: [689, -1319],
@@ -146,11 +151,11 @@ export const VENUES = [
     blurb: 'Containers in, containers out. Warehouses, delivery fleets and the people who know where your shipment really is.' },
 ];
 
-const BY_ID = Object.fromEntries(VENUES.map((v) => [v.id, v]));
+const BY_ID = new Map(VENUES.map((v) => [v.id, v]));
 
-/** The venue with this id (undefined for an unknown id). */
+/** The venue with this id (undefined for an unknown id, or for anything that is not a string). */
 export function venue(id) {
-  return BY_ID[id];
+  return typeof id === 'string' ? BY_ID.get(id) : undefined;
 }
 
 /** All venues of one type. */
@@ -173,10 +178,39 @@ export function rivalVenue(rivalId) {
   return VENUES.find((v) => v.rival === rivalId);
 }
 
-/** Straight-line metres between two venues (or venue ids). */
+/** Straight-line metres between two venues (or venue ids); 0 when either is unknown. */
 export function venueDistance(a, b) {
-  const p = (typeof a === 'string' ? BY_ID[a] : a)?.at;
-  const q = (typeof b === 'string' ? BY_ID[b] : b)?.at;
+  const p = (typeof a === 'string' ? venue(a) : a)?.at;
+  const q = (typeof b === 'string' ? venue(b) : b)?.at;
   if (!p || !q) return 0;
   return Math.hypot(q[0] - p[0], q[1] - p[1]);
 }
+
+/** The venue of `type` nearest to venue `from` (id or venue); undefined when there is none. */
+export function nearestOfType(type, from = 'home') {
+  let best;
+  for (const v of VENUES) if (v.type === type && (!best || venueDistance(from, v) < venueDistance(from, best))) best = v;
+  return best;
+}
+
+/**
+ * Getting around (G.1). A trip costs game time by distance, never by how long the drive took:
+ * weeks = straight-line metres × `detour` / range, where range is metres per game week (the
+ * founder's own car has its own: data/lifestyle.js CARS). Fares come out of personal cash.
+ */
+export const TRAVEL = {
+  detour: 1.7,
+  range: { cab: 2600, rail: 1200, walk: 1200 },
+  fare: { base: 15, perKm: 10, perStage: 0.15, rail: 3 },
+  /** Stress taken off by driving yourself, per trip. */
+  driveRelief: 2,
+  labels: {
+    drive: 'Drive',
+    auto: 'Let the car drive',
+    cab: `Take an ${BRANDS.robotaxi.name}`,
+    rail: `Take ${BRANDS.transit.name}`,
+    skip: 'Skip the ride',
+    walk: 'Walk home',
+    return: 'Back home',
+  },
+};

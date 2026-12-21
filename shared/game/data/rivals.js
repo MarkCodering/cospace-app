@@ -111,11 +111,11 @@ export const RIVALS = [
   },
 ];
 
-const BY_ID = Object.fromEntries(RIVALS.map((r) => [r.id, r]));
+const BY_ID = new Map(RIVALS.map((r) => [r.id, r]));
 
 /** The definition of a rival (undefined for an unknown id). */
 export function rivalDef(id) {
-  return BY_ID[id];
+  return BY_ID.get(id);
 }
 
 /**
@@ -173,9 +173,9 @@ export const CONFLICTS = [
     ] },
 ];
 
-const CONFLICT_BY_TYPE = Object.fromEntries(CONFLICTS.map((c) => [c.type, c]));
+const CONFLICT_BY_TYPE = new Map(CONFLICTS.map((c) => [c.type, c]));
 
 /** The definition of a conflict type (undefined when unknown). */
 export function conflictDef(type) {
-  return CONFLICT_BY_TYPE[type];
+  return CONFLICT_BY_TYPE.get(type);
 }

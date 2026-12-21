@@ -55,11 +55,11 @@ export const INVESTORS = [
     quirk: 'Thinks in decades; long silences are him doing arithmetic.', blurb: 'Invests a country\u2019s savings. Wants to know what the world looks like if you win.' },
 ];
 
-const BY_ID = Object.fromEntries(INVESTORS.map((i) => [i.id, i]));
+const BY_ID = new Map(INVESTORS.map((i) => [i.id, i]));
 
 /** The definition of an investor (undefined for an unknown id). */
 export function investorDef(id) {
-  return BY_ID[id];
+  return BY_ID.get(id);
 }
 
 /** Investors who meet at a venue. */

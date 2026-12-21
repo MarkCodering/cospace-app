@@ -209,9 +209,9 @@ export const EVENTS = [
   },
 ];
 
-const BY_ID = Object.fromEntries(EVENTS.map((e) => [e.id, e]));
+const BY_ID = new Map(EVENTS.map((e) => [e.id, e]));
 
 /** The definition of an event (undefined for an unknown id). */
 export function eventDef(id) {
-  return BY_ID[id];
+  return BY_ID.get(id);
 }

@@ -233,15 +233,15 @@ export const INDUSTRIES = [
   },
 ];
 
-const BY_ID = Object.fromEntries(INDUSTRIES.map((i) => [i.id, i]));
+const BY_ID = new Map(INDUSTRIES.map((i) => [i.id, i]));
 
 /** The industry with this id (undefined for an unknown id). */
 export function industry(id) {
-  return BY_ID[id];
+  return BY_ID.get(id);
 }
 
 /** A segment of an industry by id; the first segment when the id is unknown. */
 export function segment(industryId, segmentId) {
-  const ind = BY_ID[industryId];
+  const ind = BY_ID.get(industryId);
   return ind?.segments.find((s) => s.id === segmentId) ?? ind?.segments[0];
 }

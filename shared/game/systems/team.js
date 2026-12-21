@@ -6,7 +6,7 @@ import { makePerson, makeSam, BASE_SALARY, ROLE_NAMES, TRAITS } from '../data/pe
 import { venue } from '../data/venues.js';
 import { district } from '../data/districts.js';
 import { rivalDef } from '../data/rivals.js';
-import { clamp, round, happen, toast, fail, ok, num, id as newId, chance, int, pick, peak, bump, capEnd } from '../kit.js';
+import { clamp, round, happen, toast, fail, ok, num, uid as newId, chance, int, pick, peak, bump, capEnd } from '../kit.js';
 import { money } from '../format.js';
 import { startDuel } from '../duel.js';
 import * as economy from './economy.js';

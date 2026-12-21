@@ -49,7 +49,7 @@ export const DUEL_LENGTHS = { quick: 3, standard: 4, boss: 6 };
 export const GRADES = ['fail', 'pass', 'strong', 'legendary'];
 export const TRADEOFFS = ['speed', 'balanced', 'quality'];
 export const BUILD_KINDS = ['mvp', 'feature', 'polish', 'bugfix', 'product2'];
-export const LAUNCH_VENUES = ['chirper', 'hackathon', 'keynote'];
+export const LAUNCH_VENUES = ['social', 'hackathon', 'keynote'];
 /** Where a news item comes from. Display names of the press outlet and the social app are in data/brands.js. */
 export const NEWS_SOURCES = ['press', 'social', 'nova', 'system'];
 export const TONES = ['good', 'bad', 'warn', 'info', 'neutral'];
@@ -141,6 +141,10 @@ export const MAX_STAGE = STAGES.length;
 
 /** The first stage at which a part of the game opens. Read through `selectors.unlocked(state, key)`. */
 export const UNLOCKS = {
+  calls: 3, // phone versions of meet, deal and recruit activities (G.4)
+  delegate: 4, // an executive can take quick and standard duels
+  ops: 2, // facilities
+  corp: 5, // acquisitions, regions, lobbying
   hires: 2,
   angels: 2,
   accelerator: 2,

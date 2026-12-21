@@ -5,7 +5,7 @@
 import { CAPS } from '../constants.js';
 import { EVENTS, eventDef } from '../data/events.js';
 import { venue, venuesOfType } from '../data/venues.js';
-import { happen, toast, raise, world, fail, ok, id as newId, int, weighted, pick, capEnd } from '../kit.js';
+import { happen, toast, raise, world, fail, ok, uid as newId, int, weighted, pick, capEnd } from '../kit.js';
 import { applyEffects, check } from '../effects.js';
 
 export const id = 'events';

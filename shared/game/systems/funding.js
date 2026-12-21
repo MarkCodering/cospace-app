@@ -6,7 +6,7 @@ import { ROUNDS, UNLOCKS, CAPS, P2P_KINDS } from '../constants.js';
 import { INVESTORS, investorDef, investorsAt, ROUND_LABELS } from '../data/investors.js';
 import { rivalDef } from '../data/rivals.js';
 import { CHARACTERS } from '../data/people.js';
-import { clamp, round, happen, toast, raise, dismiss, show, emit, celebrate, fail, ok, num, id as newId, chance, range, int, capEnd, isText } from '../kit.js';
+import { clamp, round, happen, toast, raise, dismiss, show, emit, celebrate, fail, ok, num, uid as newId, chance, range, int, capEnd, isText } from '../kit.js';
 import { money, share } from '../format.js';
 import { startDuel } from '../duel.js';
 import * as economy from './economy.js';

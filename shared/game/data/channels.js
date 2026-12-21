@@ -46,13 +46,13 @@ export const CHANNELS = [
 
 export const MAX_CHANNEL_LEVEL = 3;
 
-const PRICING_BY_ID = Object.fromEntries(PRICING.map((p) => [p.id, p]));
-const CHANNEL_BY_ID = Object.fromEntries(CHANNELS.map((c) => [c.id, c]));
+const PRICING_BY_ID = new Map(PRICING.map((p) => [p.id, p]));
+const CHANNEL_BY_ID = new Map(CHANNELS.map((c) => [c.id, c]));
 
 export function pricingModel(id) {
-  return PRICING_BY_ID[id];
+  return PRICING_BY_ID.get(id);
 }
 
 export function channel(id) {
-  return CHANNEL_BY_ID[id];
+  return CHANNEL_BY_ID.get(id);
 }

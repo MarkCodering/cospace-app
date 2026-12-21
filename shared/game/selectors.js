@@ -1,9 +1,20 @@
 // Derived values for the interface, the bot and the tests. Everything here is
-// pure: it reads the state and delegates to the owning system. The interface
-// should read numbers through these instead of digging in the state.
+// pure (it works on a deep-frozen state): it reads the state and delegates to
+// the owning system. The interface should read numbers through these instead
+// of digging in the state.
+//
+// The `selectors` namespace of the barrel is these functions PLUS every
+// system's `selectors` export (see all() at the end): a system adds a selector
+// by exporting it, never by editing this file. Called without a state (or
+// with null), a selector sees an empty game in mode 'create'.
 
-import { STAGES, UNLOCKS, CAPS, MAX_STAGE } from './constants.js';
-import { venue } from './data/venues.js';
+import { STAGES, UNLOCKS, CAPS, MAX_STAGE, METRICS, TRAVEL_MODES } from './constants.js';
+import { venue, venueDistance, TRAVEL } from './data/venues.js';
+import { BRANDS } from './data/brands.js';
+import { round, own } from './kit.js';
+import { PUBLIC_VERSION, PUBLIC_LIMITS, cleanText } from './public.js';
+import { table, hooks, system } from './registry.js';
+import { createGame } from './state.js';
 import { RICH_NPCS } from './data/people.js';
 import { INVESTORS } from './data/investors.js';
 import * as economySys from './systems/economy.js';
@@ -19,7 +30,9 @@ import * as lab from './systems/lab.js';
 import * as story from './systems/story.js';
 import * as venues from './systems/venues.js';
 
-export { calendar } from './format.js';
+import { calendar } from './format.js';
+
+export { calendar };
 
 const has = (state) => Boolean(state?.company);
 
@@ -53,7 +66,7 @@ export function stakeValue(state) {
   return Math.round(founderStake(state) * valuation(state));
 }
 /** Net worth: personal cash + assets + angel holdings + stake × valuation. */
-export const netWorth = (state) => founderSys.personalWealth(state) + stakeValue(state);
+export const netWorth = (state) => round(founderSys.personalWealth(state) + stakeValue(state));
 /** Personal cash plus everything owned outside the company. */
 export const personalWealth = (state) => founderSys.personalWealth(state);
 
@@ -90,9 +103,15 @@ export function stageProgress(state) {
   return { ...gate, venueName: gate.venue ? venue(gate.venue).name : '' };
 }
 
-/** Is a part of the game open yet? `key` is one of the keys of UNLOCKS. */
+/**
+ * Is a part of the game open yet? `key` is one of the keys of UNLOCKS, or a key a system adds
+ * with `export const unlocks = { key: stage | (state) => boolean }`.
+ */
 export function unlocked(state, key) {
-  return has(state) && state.company.stage >= (UNLOCKS[key] ?? MAX_STAGE + 1);
+  if (!has(state)) return false;
+  const rule = table('unlocks', UNLOCKS, 'constants').get(key)?.value;
+  if (typeof rule === 'function') return Boolean(rule(state));
+  return state.company.stage >= (rule ?? MAX_STAGE + 1);
 }
 
 /** The scrutiny level: `{ level: 0..5, id, name, min }`. */
@@ -128,33 +147,116 @@ export const activitiesAt = (state, venueId, env) => venues.activitiesAt(state, 
 
 // ----------------------------------------------------------------- alerts ---
 
+const TONE_ORDER = { bad: 0, warn: 1, good: 2, info: 3 };
+
 /**
- * Things that need attention, most urgent first, for badges and the HUD.
+ * Things that need attention, most urgent first, for badges and the HUD: every system's
+ * `alerts(state)` joined (a system reports what it owns).
  * @returns {{ id: string, tone: 'bad'|'warn'|'good'|'info', text: string, app?: string, venue?: string }[]}
  */
 export function alerts(state) {
   if (!has(state) || state.mode !== 'play') return [];
-  const c = state.company;
   const out = [];
-  if (c.fin.insolvency) out.push({ id: 'insolvent', tone: 'bad', text: `Out of cash: ${c.fin.insolvency.weeksLeft} week${c.fin.insolvency.weeksLeft === 1 ? '' : 's'} to find money`, app: 'money' });
-  if (c.board.coup) out.push({ id: 'coup', tone: 'bad', text: 'The board has called a vote on your job', app: 'boardroom', venue: c.hq });
-  const runway = runwayWeeks(state);
-  if (!c.fin.insolvency && runway < 8) out.push({ id: 'runway', tone: 'warn', text: `Runway: ${Math.floor(runway)} weeks`, app: 'money' });
-  if (state.founder.burnoutWeeks > 0) out.push({ id: 'burnout', tone: 'bad', text: `Burned out for ${state.founder.burnoutWeeks} more weeks` });
-  else if (state.founder.stress >= 80) out.push({ id: 'stress', tone: 'warn', text: 'Stress is in the red', venue: 'home' });
-  if (state.events.pending.length) out.push({ id: 'decisions', tone: 'info', text: `${state.events.pending.length} decision${state.events.pending.length === 1 ? '' : 's'} waiting`, app: 'inbox' });
-  const gate = finance.stageGate(state);
-  if (gate.ready) out.push({ id: 'gate', tone: 'good', text: `Ready for ${gate.name}: sign the lease at ${venue(gate.venue).name}`, venue: gate.venue });
-  for (const x of rivals.conflictViews(state)) if (x.playerDefends) out.push({ id: `conflict:${x.id}`, tone: 'warn', text: `${x.rivalName}: ${x.name}`, app: 'rivals' });
-  if (c.scrutiny.level >= 2) out.push({ id: 'scrutiny', tone: 'warn', text: `Scrutiny: ${scrutiny.level(state).name}`, app: 'boardroom' });
-  for (const offer of state.offers) {
-    if (offer.kind === 'termSheet') out.push({ id: `offer:${offer.id}`, tone: 'good', text: `Term sheet from ${offer.investorName}`, app: 'boardroom' });
-    if (offer.kind === 'acquisition') out.push({ id: `offer:${offer.id}`, tone: 'info', text: `${offer.buyerName} wants to buy the company`, app: 'boardroom' });
+  for (const { fn } of hooks('alerts')) out.push(...(fn(state) ?? []));
+  const waiting = inbox(state).length;
+  if (waiting) out.push({ id: 'decisions', tone: 'info', text: `${waiting} decision${waiting === 1 ? '' : 's'} waiting`, app: 'inbox' });
+  return out.map((a, i) => [a, i]).sort((x, y) => (TONE_ORDER[x[0].tone] ?? 9) - (TONE_ORDER[y[0].tone] ?? 9) || x[1] - y[1]).map(([a]) => a);
+}
+
+// ----------------------------------------------------------------- modals ---
+
+/** The modal that holds the clock right now (the blocking pending modal of the highest priority), or null. */
+export function blockingModal(state) {
+  let best = null;
+  for (const m of state.events?.pending ?? []) if (m.blocking && (!best || m.priority > best.priority)) best = m;
+  return best;
+}
+
+/** The inbox: pending modals that do not hold the clock, newest first (each has `expiresWeek` and `fallback` when it expires by itself). */
+export function inbox(state) {
+  return (state.events?.pending ?? []).filter((m) => !m.blocking).reverse();
+}
+
+// ---------------------------------------------------------------- explain ---
+
+/**
+ * Why a headline number moved in the last tick: up to four `{ label, delta, hint? }`, biggest
+ * first. `metric` is one of constants METRICS; the owning systems record these with `kit.note`.
+ */
+export function explain(state, metric) {
+  if (!METRICS.includes(metric)) return [];
+  const notes = state.company?.stats?.lastTick?.[metric] ?? [];
+  return [...notes].sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 4).map((n) => ({ ...n }));
+}
+
+// ----------------------------------------------------------------- travel ---
+
+/** Metres per game week of the way of travelling `by` (the founder's own car for 'drive' and 'auto'). */
+function rangeOf(state, by) {
+  if (by === 'drive' || by === 'auto') return founderSys.carInfo(state)?.range ?? TRAVEL.range.cab;
+  if (by === 'cab' || by === 'skip') return TRAVEL.range.cab;
+  return TRAVEL.range.rail; // rail, and walking home
+}
+
+/**
+ * How much game time a trip costs, in weeks (a fraction): straight-line metres × TRAVEL.detour /
+ * the vehicle's range in metres per week. The same for a real drive, a skipped ride and the bot.
+ * `from`, `to`: venue ids; `by`: one of TRAVEL_MODES.
+ */
+export function travelWeeks(state, from, to, by = 'drive') {
+  if (by === 'return' || from === to || !venue(from) || !venue(to)) return 0;
+  return round((venueDistance(from, to) * TRAVEL.detour) / rangeOf(state, by), 3);
+}
+
+/** What the robotaxi charges for a trip, dollars: a base fare plus so much per km, a little more at later stages. */
+export function cabFare(state, from, to) {
+  if (from === to || !venue(from) || !venue(to)) return 0;
+  const km = (venueDistance(from, to) * TRAVEL.detour) / 1000;
+  const scale = 1 + TRAVEL.fare.perStage * ((state.company?.stage ?? 1) - 1);
+  return Math.round((TRAVEL.fare.base + TRAVEL.fare.perKm * km) * scale);
+}
+
+/**
+ * One way of getting from where the founder is to venue `to`:
+ * `{ by, label, from, to, metres, weeks, fare, enabled, reason }`. This is exactly what
+ * `travel/arrive { venue: to, by }` will charge, or why it will be refused.
+ */
+export function trip(state, to, by = 'drive') {
+  const from = state.location?.at ?? 'home';
+  const metres = Math.round(venueDistance(from, to));
+  const out = { by, label: TRAVEL.labels[by] ?? by, from, to, metres, weeks: 0, fare: 0, enabled: true, reason: undefined };
+  const refuse = (reason) => ({ ...out, enabled: false, reason });
+  if (!venue(to)) return refuse('There is no such place in San Venturo Bay.');
+  if (!TRAVEL_MODES.includes(by)) return refuse('That is not a way to get around.');
+  if (from === to) return out;
+  if (by === 'return' || by === 'walk') {
+    if (to !== 'home') return refuse('You can only walk back home.');
+    if (by === 'walk') out.weeks = travelWeeks(state, from, to, 'walk');
+    return out;
   }
-  if (teamSize(state) > hqCapacity(state)) out.push({ id: 'crowded', tone: 'warn', text: 'The office is over capacity', app: 'team' });
-  if (c.product.built && c.product.queue.length === 0) out.push({ id: 'idle', tone: 'info', text: 'Nothing is being built', app: 'product' });
-  for (const marker of state.events.located) out.push({ id: `located:${marker.id}`, tone: 'info', text: marker.label, venue: marker.venueId });
+  out.weeks = travelWeeks(state, from, to, by);
+  if (by === 'auto' && !founderSys.carInfo(state)?.autopilot) return refuse('Your car cannot drive itself.');
+  if (by === 'skip' && !state.location?.visited?.[to]) return refuse('You have not been there yet: take the ride once.');
+  if (by === 'cab' || by === 'skip') out.fare = cabFare(state, from, to);
+  if (by === 'rail') out.fare = TRAVEL.fare.rail;
+  if (out.fare > (state.founder?.cash ?? 0)) {
+    const what = by === 'rail' ? BRANDS.transit.name : BRANDS.robotaxi.name;
+    return refuse(to === 'home' ? `You cannot pay for ${what}. You can always walk home.` : `You cannot pay for ${what} ($${out.fare}).`);
+  }
   return out;
+}
+
+/** Every way to get to venue `to` from here, for the map: a `trip` per mode that applies (see `trip`). */
+export function rides(state, to) {
+  const modes = ['drive', 'auto', 'cab', 'rail', 'skip'];
+  if (to === 'home') modes.push('walk');
+  return modes.map((by) => trip(state, to, by));
+}
+
+/** Where the founder is: `{ at, venue, home, visited: string[] }`. */
+export function whereabouts(state) {
+  const at = state.location?.at ?? 'home';
+  return { at, venue: venue(at) ?? null, home: at === 'home', visited: Object.keys(state.location?.visited ?? {}) };
 }
 
 // -------------------------------------------------------------- rich list ---
@@ -172,7 +274,7 @@ export function computeRichList(state) {
   const drift = (state.economy?.index ?? 1) * (1 + state.week * 0.0008);
   const rows = RICH_NPCS.map((npc) => ({ id: npc.id, name: npc.name, company: npc.company, netWorth: Math.round(npc.netWorth * (0.7 + 0.3 * drift)), kind: 'npc' }));
   for (const r of state.rivals ?? []) rows.push({ id: r.id, name: r.founder, company: r.name, netWorth: Math.round(r.valuation * (RIVAL_STAKE[r.id] ?? 0.2)), kind: 'rival' });
-  for (const peer of state.city?.peers ?? []) rows.push({ id: `peer:${peer.id}`, name: peer.founder, company: peer.company, netWorth: peer.netWorth, kind: 'peer' });
+  for (const peer of state.peers ?? []) rows.push({ id: `peer:${peer.id}`, name: peer.name, company: peer.biz.company, netWorth: peer.biz.netWorth, kind: 'peer', week: peer.biz.week, netWorthAt: peer.biz.netWorthAt });
   rows.push({ id: 'you', name: state.founder.name, company: state.company?.name ?? '', netWorth: netWorth(state), kind: 'you' });
   rows.sort((a, b) => b.netWorth - a.netWorth || (a.id < b.id ? -1 : 1));
   rows.forEach((row, i) => (row.rank = i + 1));
@@ -185,6 +287,9 @@ export function computeRichList(state) {
 export function rank(state) {
   return (state.richList?.find((row) => row.kind === 'you') ?? computeRichList(state).find((row) => row.kind === 'you')).rank;
 }
+
+/** The stored Rich List (see computeRichList for the row shape). */
+export const richList = (state) => (state.richList?.length ? state.richList : computeRichList(state));
 
 // ---------------------------------------------------------------- summary ---
 
@@ -208,6 +313,97 @@ export function summary(state) {
     energy: state.founder.energy,
     stress: state.founder.stress,
     scrutiny: scrutiny.level(state).name,
+    at: state.location.at,
     ending: state.ending?.id ?? null,
   };
 }
+
+// ------------------------------------------------------------ multiplayer ---
+
+/**
+ * The public face of the company: a small flat object (well under 1 KB as JSON) that the server
+ * relays to the other founders in the city. Null while there is no company. What comes back from
+ * the network goes through `sanitizePublic` (public.js).
+ * @param {import('./types.js').GameState} state
+ * @param {{ away?: string | null }} [where] `away`: a venue id or 'road' when the founder is out (the client knows; default: the sim's location, null at home)
+ * @returns {import('./types.js').PublicSnapshot | null}
+ */
+export function publicSnapshot(state, where = {}) {
+  const company = state?.company;
+  if (!company) return null;
+  const about = state.news.find((item) => item.about !== 'city' && item.source !== 'nova');
+  const away = where.away !== undefined ? where.away : state.location.at === 'home' ? null : state.location.at;
+  return {
+    v: PUBLIC_VERSION,
+    company: company.name,
+    founder: state.founder.name,
+    industry: company.industry,
+    color: company.color,
+    glyph: company.logo.glyph,
+    shape: company.logo.shape,
+    stage: company.stage,
+    valuation: round(valuation(state)),
+    netWorth: round(netWorth(state)),
+    mrr: round(mrr(state)),
+    week: state.week,
+    stageWeeks: [...(company.stats.stageWeeks ?? [])],
+    netWorthAt: [...(company.stats.netWorthAt ?? [])].slice(-CAPS.netWorthSamples),
+    away: away ?? null,
+    hq: company.hq,
+    lab: company.lab?.built ? round(company.lab.capability) : null,
+    ending: state.ending?.id ?? null,
+    headline: cleanText(about?.text ?? `${company.name} is at the ${stageInfo(state).name} stage.`, PUBLIC_LIMITS.headline) ?? '',
+    sandbox: Boolean(state.sandbox),
+  };
+}
+
+// ------------------------------------------------------------- the barrel ---
+
+let merged = null;
+let blank = null;
+
+/** An empty game in mode 'create', frozen: what a selector sees when it is called without a state. */
+function blankState() {
+  if (!blank) {
+    blank = createGame({ seed: 1 });
+    const freeze = (value) => {
+      if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+        Object.freeze(value);
+        for (const v of Object.values(value)) freeze(v);
+      }
+      return value;
+    };
+    freeze(blank);
+  }
+  return blank;
+}
+
+/**
+ * Every selector by name: the functions of this file plus each system's `selectors` export
+ * (the same name twice throws). This object is the barrel's `selectors`; it is also the
+ * `selectors` handed to data functions and bot steps. Its members are filled in on first use,
+ * so the object itself is safe to hold from module load.
+ * @returns {Object<string, Function>}
+ */
+export function all() {
+  if (merged) return merged;
+  const out = {};
+  for (const [name, { value }] of table('selectors', BASE(), 'selectors.js')) {
+    if (typeof value !== 'function') throw new Error(`The selector "${name}" is not a function`);
+    out[name] = (state, ...args) => value(state ?? blankState(), ...args);
+  }
+  merged = Object.freeze(out);
+  return merged;
+}
+
+/** The selectors defined in this file. */
+function BASE() {
+  return {
+    burnPerWeek, revenuePerWeek, netPerWeek, runwayWeeks, costs, mrr, arr, growthRate, valuation, founderStake, canAfford, stakeValue,
+    netWorth, personalWealth, pmf, teamSize, hqCapacity, payrollPerWeek, buildPointsPerWeek, features, stageInfo, stageProgress,
+    unlocked, scrutinyLevel, economy, investors, boardControl, conflicts, race, energy, objectives, missions, novaTip, activitiesAt,
+    alerts, blockingModal, inbox, explain, travelWeeks, cabFare, trip, rides, whereabouts, computeRichList, rank, richList, summary,
+    publicSnapshot, calendar,
+  };
+}
+
