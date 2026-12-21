@@ -99,6 +99,18 @@ export function raise(state, modal) {
   return pending;
 }
 
+/**
+ * Withdraw every pending modal raised with this `handler` without answering it (the question no
+ * longer applies). Returns how many were withdrawn; the UI is told with `{ kind: 'modalClosed', id }`.
+ */
+export function dismiss(state, handler) {
+  const gone = state.events.pending.filter((m) => m.handler === handler);
+  if (!gone.length) return 0;
+  state.events.pending = state.events.pending.filter((m) => m.handler !== handler);
+  for (const modal of gone) emit(state, { kind: 'modalClosed', id: modal.id });
+  return gone.length;
+}
+
 /** Show a modal that only informs (one "OK", nothing to decide). It is not kept in the state. */
 export function show(state, modal) {
   const spec = { type: 'result', title: '', body: '', ...modal, id: modal.id ?? id(state, 'm'), choices: modal.choices ?? [{ id: 'ok', label: 'OK' }] };

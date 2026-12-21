@@ -23,9 +23,9 @@ export const id = 'funding';
 export const TUNING = {
   relation: { start: 20, coffee: 10, perCharisma: 0.8, won: 10, lost: -6, declined: -4 },
   coffee: { energy: 8, cash: 20 },
-  pitch: { energy: 25, minRelation: 25, passWeeks: 12, gapWeeks: 6 },
+  pitch: { energy: 25, minRelation: 25, passWeeks: 12, gapWeeks: 16 },
   /** Lowest pre-money valuation an investor will write down for each round. */
-  preMoneyFloor: { preseed: 1_500_000, seed: 8_000_000, A: 32_000_000, B: 130_000_000, C: 450_000_000, growth: 2_500_000_000, public: 12_000_000_000 },
+  preMoneyFloor: { preseed: 1_500_000, seed: 8_000_000, A: 25_000_000, B: 60_000_000, C: 150_000_000, growth: 400_000_000, public: 1_000_000_000 },
   /** The round sells this fraction of the company before the grade and the investor's cheque limits. */
   targetDilution: 0.2,
   maxDilution: 0.3,
@@ -38,7 +38,10 @@ export const TUNING = {
   shadyScrutiny: 7,
   board: { start: 70, goodQuarter: 4, flatQuarter: -2, badQuarter: -8, lowRunway: -4, drift: 0.5, coupBelow: 20, afterVote: 60, coupWeeks: 12 },
   secondary: { maxPct: 0.05, haircut: 0.8, minStage: 4, confidence: -3 },
-  ipo: { float: 0.12, pop: [0.9, 1.3], shares: 1_000_000_000, energy: 30 },
+  /** A listed company's emergency share sale: at most `maxPct` of the company, sold at a discount; the price dips. */
+  followOn: { maxPct: 0.04, discount: 0.15, priceDrop: 0.06, confidence: -4 },
+  /** `minArr`: the yearly revenue the exchange wants to see before it lists a company. */
+  ipo: { float: 0.12, pop: [0.9, 1.3], shares: 1_000_000_000, energy: 30, minArr: 400_000_000 },
   /** The share price closes this fraction of the gap to fundamentals a week, plus noise. */
   stock: { pull: 0.12, noise: 0.05, beat: 0.08, miss: -0.12 },
   guidance: { cautious: 0.0, steady: 0.04, bold: 0.1 },
@@ -218,7 +221,8 @@ export function termsFor(state, investorId, grade) {
   const appeal = Object.entries(def.tastes).reduce((sum, [k, w]) => sum + w * strengths[k], 0) / Object.values(def.tastes).reduce((a, b) => a + b, 0);
   const likes = def.industries.includes(state.company.industry) ? 1.1 : 1;
   const mult = T.grade[grade] * economy.multiplier(state, 'funding') * (0.75 + appeal * 0.35) * likes * scrutiny.friction(state);
-  const preMoney = Math.round(Math.max(finance.valuation(state), T.preMoneyFloor[roundId]) * mult);
+  // Priced on what the business is worth today (not on the last round's number), with a floor per round.
+  const preMoney = Math.round(Math.max(finance.fundamentalValue(state), T.preMoneyFloor[roundId]) * clamp(mult, 0.4, 2));
   let amount = clamp(preMoney * (T.targetDilution / (1 - T.targetDilution)), def.cheque[0], def.cheque[1]);
   amount = Math.min(amount, preMoney * (T.maxDilution / (1 - T.maxDilution)));
   amount = Math.round(amount / 1000) * 1000;
@@ -399,6 +403,27 @@ export function bridgeRound(state, amount) {
 }
 
 /**
+ * A listed company sells new shares for cash (the insolvency rescue once public): everyone is
+ * diluted, the share price dips. Returns the dollars raised (0 when not public).
+ */
+export function sellNewShares(state, amount) {
+  const c = state.company;
+  amount = Math.round(num(amount));
+  if (!c.public || !(amount > 0)) return 0;
+  const F = TUNING.followOn;
+  const net = Math.max(1, finance.valuation(state)) * (1 - F.discount);
+  const pct = clamp(amount / net, 0, F.maxPct);
+  const raised = Math.round(pct * net);
+  addHolder(state, 'public', 'Public shareholders', pct);
+  finance.earn(state, raised, 'funding');
+  c.raisedTotal += raised;
+  c.public.sharePrice = round(Math.max(0.01, c.public.sharePrice * (1 - F.priceDrop)), 2);
+  changeConfidence(state, F.confidence);
+  toast(state, `${c.name} sold new shares: ${money(raised)} for ${share(pct)} of the company. The price dipped.`, 'warn');
+  return raised;
+}
+
+/**
  * Sell the whole company: the founder is paid their stake of the price, and the career ends
  * with the Walk Away.
  * @param {{ price: number, buyer: string }} deal
@@ -542,6 +567,7 @@ function ipoCheck(state) {
   if (c.public) return 'You are already public.';
   if (c.stage < UNLOCKS.ipo) return 'The exchange lists unicorns. Reach a $1B valuation first.';
   if (state.location.at !== 'exchange') return 'The Bell is at the San Venturo Stock Exchange.';
+  if (market.mrr(state) * 12 < TUNING.ipo.minArr) return `The exchange wants ${money(TUNING.ipo.minArr)} of yearly revenue before it lists you.`;
   if (scrutiny.level(state).level >= 3) return 'No bank will take you public while you are under investigation.';
   return null;
 }

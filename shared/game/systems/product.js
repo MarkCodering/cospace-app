@@ -25,7 +25,7 @@ export const TUNING = {
   /** Build points per week: the founder's own, plus the engineers' output. */
   founderPoints: 1.2, // × Tech, while the team is tiny
   founderUntilTeam: 12,
-  perEngSkill: 1.6,
+  perEngSkill: 1.1,
   tradeoff: {
     speed: { points: 1.3, bugs: 6, quality: -1 },
     balanced: { points: 1, bugs: 3, quality: 0 },

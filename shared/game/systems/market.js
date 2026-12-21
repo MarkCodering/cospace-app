@@ -19,7 +19,7 @@ export const id = 'market';
 
 export const TUNING = {
   /** How much bigger everything gets with the company's stage (channel spend, reach, deal size). */
-  stageScale: [1, 2, 6, 25, 110, 450, 1200],
+  stageScale: [1, 2, 5, 14, 40, 110, 260],
   /** Leads a channel brings per level (diminishing). */
   levelEffect: [0, 1, 1.7, 2.2],
   /** Word of mouth: leads per customer per week at full virality, PMF 100 and no hype. */
@@ -59,7 +59,7 @@ export function onCompanyCreated(state) {
     price: ind.arpu[ind.pricing],
     pricing: ind.pricing,
     mrr: 0,
-    channels: Object.fromEntries(CHANNEL_IDS.map((ch) => [ch, { level: 0, spendPerWeek: 0 }])),
+    channels: Object.fromEntries(CHANNEL_IDS.map((ch) => [ch, { level: 0, spendPerWeek: 0, scale: 1 }])),
     hype: 0,
     awareness: 0,
     deals: [],
@@ -74,7 +74,10 @@ export function migrate(state) {
   m.dealWeek ??= -99;
   m.deals ??= [];
   m.history ??= [];
-  for (const ch of CHANNEL_IDS) m.channels[ch] ??= { level: 0, spendPerWeek: 0 };
+  for (const ch of CHANNEL_IDS) {
+    m.channels[ch] ??= { level: 0, spendPerWeek: 0, scale: 1 };
+    m.channels[ch].scale ??= 1;
+  }
 }
 
 /** @param {import('../types.js').GameState} state */
@@ -185,7 +188,8 @@ export function leadsPerWeek(state) {
       if (!level) continue;
       // Sales-led industries get more from sales-like channels, buzz-led ones from the rest.
       const fit = 1 - Math.abs(def.salesFit - ind.salesCycle) * 0.6;
-      leads += def.reach * T.levelEffect[level] * fit * scale;
+      // A channel reaches as far as the budget it was bought at (see setChannel).
+      leads += def.reach * T.levelEffect[level] * fit * m.channels[def.id].scale;
     }
   }
   leads *= 1 + team.output(state, 'marketing') * T.perMarketingOutput + team.output(state, 'sales') * T.perSalesOutput;
@@ -239,6 +243,12 @@ export function growthRate(state) {
 export function marketingSpendPerWeek(state) {
   if (scrutiny.isLayingLow(state)) return 0;
   return Object.values(state.company.market.channels).reduce((sum, ch) => sum + ch.spendPerWeek, 0);
+}
+
+/** Does a channel run on an older, smaller budget than the current stage allows? */
+export function channelStale(state, channelId) {
+  const ch = state.company.market.channels[channelId];
+  return ch.level > 0 && ch.scale < stageScale(state);
 }
 
 /** What a channel would cost per week at a level, at the company's current stage. */
@@ -316,7 +326,9 @@ function setChannel(state, action) {
   if (level < 0 || level > MAX_CHANNEL_LEVEL) return fail(`Channel levels go from 0 to ${MAX_CHANNEL_LEVEL}.`);
   if (level > 0 && c.stage < UNLOCKS.channels) return fail('Marketing channels open at the Seed stage. Until then: sell it yourself.');
   if (level > 0 && !c.product.launched) return fail('Launch the product before you advertise it.');
-  c.market.channels[def.id] = { level, spendPerWeek: channelCost(state, def.id, level) };
+  // The budget (and with it the reach) is fixed at today's stage; set the channel again after a
+  // stage-up to scale it up.
+  c.market.channels[def.id] = { level, spendPerWeek: channelCost(state, def.id, level), scale: level ? stageScale(state) : 1 };
   if (def.visible) world(state, 'channels', { channel: def.id, level });
   return ok({ channel: def.id, level, spendPerWeek: c.market.channels[def.id].spendPerWeek });
 }
@@ -329,13 +341,6 @@ export const actions = {
   /** `market/setChannel { channel, level }`: level 0..3 of one of CHANNELS. */
   'market/setChannel': setChannel,
 };
-
-/** Channel spend follows the stage: called when the company moves up. */
-export function onHappenings(state, list) {
-  if (!list.some((h) => h.type === 'stage.up')) return;
-  const m = state.company.market;
-  for (const ch of CHANNEL_IDS) m.channels[ch].spendPerWeek = channelCost(state, ch, m.channels[ch].level);
-}
 
 // ------------------------------------------------------------------ deals ---
 

@@ -5,7 +5,7 @@ import { STAGES, MAX_STAGE, GATES, WEEKS_PER_YEAR, SANDBOX_CASH, RESCUE_OPTIONS,
 import { venue, hqVenue } from '../data/venues.js';
 import { district } from '../data/districts.js';
 import { industry } from '../data/industries.js';
-import { clamp, round, happen, toast, raise, show, celebrate, world, emit, fail, ok, num, peak, capEnd } from '../kit.js';
+import { clamp, round, happen, toast, raise, dismiss, show, celebrate, world, emit, fail, ok, num, peak, capEnd } from '../kit.js';
 import { money, duration } from '../format.js';
 import * as economy from './economy.js';
 import * as market from './market.js';
@@ -20,7 +20,7 @@ export const id = 'finance';
 
 export const TUNING = {
   /** Base rent per week of the HQ of each stage, before the district and the economy. */
-  rent: [100, 1000, 3000, 25_000, 150_000, 800_000, 2_500_000],
+  rent: [100, 800, 2500, 15_000, 60_000, 200_000, 500_000],
   /** Weeks of the new rent paid up front when a lease is signed. */
   leaseDeposit: 4,
   insolvencyWeeks: 4,
@@ -34,10 +34,10 @@ export const TUNING = {
     perCustomer: 400,
     baseMultiple: 4,
     perStage: 0.8,
-    growthWeight: 60,
+    growthWeight: 20,
     hypeWeight: 0.05,
     multipleMin: 3,
-    multipleMax: 40,
+    multipleMax: 20,
     /** A round's post-money keeps counting, fading by this fraction a week. */
     roundDecay: 0.012,
     labPremium: 20_000_000, // × capability²
@@ -121,6 +121,7 @@ function insolvency(state) {
   if (c.cash >= 0) {
     if (fin.insolvency) {
       fin.insolvency = null;
+      dismiss(state, 'finance/rescue');
       happen(state, 'insolvency.rescued', {});
       toast(state, 'The company is solvent again. Breathe.', 'good');
     }
@@ -148,9 +149,8 @@ function raiseRescue(state) {
     body: `The account is ${money(state.company.cash)}. Payroll bounces in ${duration(state.company.fin.insolvency.weeksLeft)} unless you find money. Options:`,
     art: 'insolvency',
     handler: 'finance/rescue',
+    // Stays until it is answered; "Not yet" closes it and the next week asks again.
     sticky: true,
-    expiresWeek: state.week + 1,
-    fallback: 'wait',
     choices: [
       ...options.map((o) => ({ id: o.id, label: o.label, hint: o.hint, tone: o.tone, disabled: !o.enabled, reason: o.reason })),
       { id: 'wait', label: 'Not yet', hint: 'The countdown keeps running.', tone: 'warn' },
@@ -229,7 +229,7 @@ export function fundamentalValue(state) {
   const c = state.company;
   const V = TUNING.valuation;
   const arr = market.mrr(state) * 12;
-  const growth = clamp(market.growthRate(state), -0.5, 1);
+  const growth = clamp(market.growthRate(state), -0.5, 0.5);
   const multiple = clamp(V.baseMultiple + c.stage * V.perStage + growth * V.growthWeight + c.market.hype * V.hypeWeight, V.multipleMin, V.multipleMax);
   const early = V.floor + c.product.quality * V.perQuality * (c.product.built ? 1 : 0.2) + c.market.customers * V.perCustomer;
   const labValue = c.lab?.built ? c.lab.capability ** 2 * V.labPremium : 0;
@@ -300,8 +300,10 @@ export function rescueOptions(state) {
   return [
     { id: 'ray', label: 'Ask Uncle Ray', hint: `He will lend ${money(TUNING.rayLoan)}. Once.`, tone: 'good', enabled: !c.fin.rayLoan, reason: c.fin.rayLoan ? 'Ray already helped once.' : undefined },
     { id: 'personal', label: 'Put in your own money', hint: `You have ${money(personal)} of your own.`, tone: 'neutral', enabled: personal > 0, reason: personal > 0 ? undefined : 'Your own account is empty too.' },
-    { id: 'bridge', label: 'Take a bridge loan', hint: `${money(week * TUNING.bridgeWeeks)} for a painful slice of the company.`, tone: 'warn',
-      enabled: c.stage >= 2 && c.fin.bridges < 2, reason: c.stage < 2 ? 'No investor knows you yet.' : c.fin.bridges >= 2 ? 'Nobody will bridge you a third time.' : undefined },
+    c.public
+      ? { id: 'bridge', label: 'Sell new shares', hint: `About ${money(need + week * TUNING.bridgeWeeks)} from the public market. Everyone is diluted and the price dips.`, tone: 'warn', enabled: true }
+      : { id: 'bridge', label: 'Take a bridge loan', hint: `${money(week * TUNING.bridgeWeeks)} for a painful slice of the company.`, tone: 'warn',
+        enabled: c.stage >= 2 && c.fin.bridges < 2, reason: c.stage < 2 ? 'No investor knows you yet.' : c.fin.bridges >= 2 ? 'Nobody will bridge you a third time.' : undefined },
     { id: 'layoffs', label: 'Lay off a third of the team', hint: 'Cuts payroll. Morale and reputation pay for it.', tone: 'bad',
       enabled: team.staffCount(state) >= 3, reason: team.staffCount(state) >= 3 ? undefined : 'There is hardly anyone to lay off.' },
     { id: 'sell', label: 'Sell the company', hint: `A fire sale at about ${money(valuation(state) * TUNING.fireSale)}. This ends the company.`, tone: 'bad',
@@ -404,8 +406,12 @@ function rescue(state, action) {
     earn(state, amount, 'income');
     toast(state, `You put ${money(amount)} of your own money into ${c.name}.`, 'info');
   } else if (option.id === 'bridge') {
-    c.fin.bridges += 1;
-    funding.bridgeRound(state, weekOfMoney(state) * TUNING.bridgeWeeks);
+    if (c.public) {
+      funding.sellNewShares(state, Math.max(0, -c.cash) + weekOfMoney(state) * TUNING.bridgeWeeks);
+    } else {
+      c.fin.bridges += 1;
+      funding.bridgeRound(state, weekOfMoney(state) * TUNING.bridgeWeeks);
+    }
   } else if (option.id === 'layoffs') {
     team.layoff(state, 0.34);
   } else if (option.id === 'sell') {
@@ -413,6 +419,7 @@ function rescue(state, action) {
   }
   if (c.cash >= 0 && c.fin.insolvency) {
     c.fin.insolvency = null;
+    dismiss(state, 'finance/rescue');
     happen(state, 'insolvency.rescued', { option: option.id });
   }
   return ok({ option: option.id });
@@ -478,11 +485,11 @@ export const venueActivities = [
       const needs = industry(state.company.industry).capex >= TUNING.facility.capexFrom;
       const here = state.company.ops.facilities.some((f) => f.venueId === v.id);
       return {
-        label: 'Lease production space',
-        hint: needs ? `More capacity to serve customers. ${money(cost)}.` : 'Your business does not need physical operations.',
+        label: here ? 'Expand production here' : 'Lease production space',
+        hint: needs ? `More capacity to serve customers (now ${Math.round(state.company.ops.capacity).toLocaleString('en-US')}). ${money(cost)}.` : 'Your business does not need physical operations.',
         cost: { energy: 5, cash: cost },
-        enabled: needs && !here && state.company.stage >= 2,
-        reason: !needs ? 'Not needed in your industry.' : here ? 'You already have space here.' : state.company.stage < 2 ? 'Get out of the garage first.' : undefined,
+        enabled: needs && state.company.stage >= 2,
+        reason: !needs ? 'Not needed in your industry.' : state.company.stage < 2 ? 'Get out of the garage first.' : undefined,
         tone: 'neutral',
       };
     },

@@ -18,11 +18,11 @@ export const id = 'lab';
 
 export const TUNING = {
   buildCost: 400_000_000,
-  buildWeeks: 16,
+  buildWeeks: 24,
   startAlignment: 60,
   startCompute: 5,
   /** Capability per week = k × √compute × (1 + research output)^researchExp × budget factor × … */
-  k: 0.03,
+  k: 0.017,
   researchExp: 0.3,
   /** The budget at which the lab runs at full speed, in dollars per week per unit of compute. */
   budgetPerCompute: 150_000,
