@@ -524,7 +524,7 @@ export {};
 /**
  * What the client knows and the simulation does not. Passed as the third argument of `act`; only
  * `venue/do` and `venue/call` (so: an activity's where/describe/run) and `selectors.activitiesAt`
- * see it. `dev: false` refuses debug actions. The engine adds `call: true` for a phone call.
+ * see it. `dev: false` refuses debug actions. The venues system adds `call: true` for `venue/call`.
  * @typedef {{ night?: boolean, guests?: number, dev?: boolean, call?: boolean }} Env
  */
 /** @typedef {{ week: number, monthEnd: boolean, quarterStart: boolean, quarterEnd: boolean, yearEnd: boolean }} TickInfo  the second argument of a system's `tick` */
@@ -611,7 +611,7 @@ export {};
  *   | { kind: 'duel', phase: 'end', result: DuelResult & { kind: string, handler: string, title: string, opponent: string, opponentId: string, portrait: number, text: string, cancelled?: boolean } }
  *   | { kind: 'sound', id: SoundId }
  *   | { kind: 'celebrate', what: string, [data: string]: any }   // today: 'stage' {stage}, 'launch' {venue}, 'round' {round}, 'ipo', 'choice' {choice}
- *   | { kind: 'world', change: string, [data: string]: any }     // today: 'hq' {venue}, 'gate' {venue}, 'lab' {venue}, 'facility' {venue, kind, closed?}, 'channels' {channel, level, district}, 'markers'
+ *   | { kind: 'world', change: string, [data: string]: any }     // today: 'company' (a restart), 'hq' {venue}, 'gate' {venue}, 'lab' {venue}, 'facility' {venue, kind, closed?}, 'channels' {channel, level, district}, 'markers'
  *   | { kind: 'mission', id: string, state: 'active' | 'done' | 'failed' }
  *   | { kind: 'save' }                                        // a good moment to save
  * )} OutboxItem
@@ -771,14 +771,15 @@ export {};
  * if; from systems: coup, sharePrice (funding), candor (story).
  * @typedef {object | Function} Effect
  */
-/** @typedef {number | string | boolean | { gte?: number, gt?: number, lte?: number, lt?: number, eq?: any, ne?: any, in?: any[] }} Rule  a bare value means "equals" (numbers: "at least") */
+/** @typedef {number | string | boolean | { gte?: number, gt?: number, lte?: number, lt?: number, eq?: any, ne?: any }} Rule  a bare number means "at least", any other bare value "equals" (effects.js `compare`) */
 /**
  * A condition is an object whose keys must all hold, `true`/`false`/`null`, or a function
  * `(state, env) => boolean`. `effects.check(state, condition, env?)`. The keys are those of
  * effects.js CONDITIONS plus every system's `conditions` export (`effects.conditionTable()`):
  * stage, week, cash, personalCash, customers, mrr, pmf, hype, scrutiny, valuation, teamSize,
  * morale, energy, stress, runway, act, round, industry, phase, flag, has, at, night, rival,
- * mission, choice, all, any, not; from systems: candor, warmth (story).
+ * mission, choice, all, any, not; from systems: candor, warmth (story). `{ path: 'company.market.customers',
+ * gte: 100 }` compares any number (or list length) read from the state.
  * @typedef {boolean | null | object | Function} Condition
  */
 
