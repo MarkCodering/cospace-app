@@ -583,7 +583,7 @@ export const venueActivities = [
         enabled: !recent,
         reason: recent ? 'You just held one. Let people work.' : undefined,
         tone: 'good',
-        gain: 'Morale',
+        gain: { text: 'Morale' },
       };
     },
     run: (state) => {

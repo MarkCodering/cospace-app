@@ -201,9 +201,13 @@ function filePatent(state, action) {
 }
 
 export const actions = {
+  /** `corp/acquire { target }`: buy one of `selectors.corp(state).targets` (its customers join yours). Result: `{ name, price }`. */
   'corp/acquire': acquire,
+  /** `corp/lobby { issue }`: 'privacy' | 'antitrust' | 'labor' | 'ai' (`selectors.corp(state).issues`). Lowers scrutiny; costs money. Result: `{ issue, cost }`. */
   'corp/lobby': lobby,
+  /** `corp/expand { region }`: 'east' | 'europe' | 'asia' (`selectors.corp(state).regions`): a bigger market, a bigger running cost. Result: `{ region, cost }`. */
   'corp/expand': expand,
+  /** `legal/filePatent { feature }`: a built feature id; a patent blunts feature races. Result: `{ feature, cost }`. */
   'legal/filePatent': filePatent,
 };
 

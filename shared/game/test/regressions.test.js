@@ -358,3 +358,45 @@ test('G.6: nothing can go badly wrong in the garage: no scrutiny, no bankruptcy 
   assert.ok(s.company.cash >= 0);
   assert.equal(s.company.scrutiny.value, 0);
 });
+
+test('B6: what an activity gives back is an object, and an option only has a reason when it is disabled', () => {
+  for (const stage of [1, 3, 5, 7]) {
+    const s = atStage(stage, stage);
+    for (const v of sim.data.venues.VENUES) {
+      for (const a of selectors.activitiesAt(s, v.id, { night: true })) {
+        if ('gain' in a) assert.equal(typeof a.gain, 'object', `${a.id}.gain`);
+        for (const key of Object.keys(a.gain ?? {})) assert.ok(['energy', 'stress', 'text'].includes(key), `${a.id}.gain.${key}`);
+        assert.deepEqual(Object.keys(a.cost).sort(), ['cash', 'energy', 'personal'], `${a.id}.cost`);
+        for (const o of a.options ?? []) {
+          assert.equal(typeof o.enabled, 'boolean', `${a.id}/${o.id}`);
+          if (o.enabled) assert.ok(!('reason' in o), `${a.id}/${o.id} is enabled and has a reason`);
+          else assert.ok(typeof o.reason === 'string' && o.reason.length > 3, `${a.id}/${o.id} is disabled without a reason`);
+        }
+      }
+    }
+  }
+  // A description that does not fit is a programming error under strict mode.
+  sim.SYSTEMS.push({ id: 'zzbad', venueActivities: [{ id: 'zzbad/x', group: 'work', where: (state, v) => v.id === 'mission-cafe', describe: () => ({ label: 'X', gain: 'Lots' }), run: () => {} }] });
+  sim.resetTables();
+  try {
+    assert.throws(() => selectors.activitiesAt(atStage(2), 'mission-cafe', {}), /gain/);
+  } finally {
+    sim.SYSTEMS.pop();
+    sim.resetTables();
+  }
+});
+
+test('B2: an inbox that overflows answers its oldest card with the fallback and says why', () => {
+  const s = atStage(3);
+  drainOutbox(s);
+  const ids = [];
+  for (let i = 0; i < sim.CAPS.pending + 2; i++) ids.push(kit.raise(s, { type: 'event', title: `Card ${i}`, body: '', blocking: false, choices: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }).id);
+  tick(s);
+  const closed = drainOutbox(s).filter((o) => o.kind === 'modalClosed' && ids.includes(o.id));
+  assert.ok(closed.length >= 2);
+  for (const item of closed) {
+    assert.equal(item.reason, 'crowded');
+    assert.equal(item.choice, 'b', 'the last choice is the fallback');
+  }
+  assert.ok(s.events.pending.length <= sim.CAPS.pending);
+});

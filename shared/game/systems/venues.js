@@ -54,9 +54,25 @@ function callable(state, activity) {
   return activity.call !== false && TUNING.call.groups.includes(activity.group) && (state.company?.stage ?? 0) >= TUNING.call.fromStage;
 }
 
+/** Under strict mode a description that would not fit ActivityView is a programming error. */
+function checkDescription(activity, d) {
+  const wrong = (what) => {
+    throw new Error(`Activity "${activity.id}": describe() returned ${what}`);
+  };
+  if (typeof d.label !== 'string' || !d.label) wrong('no label');
+  if (d.gain != null && (typeof d.gain !== 'object' || Array.isArray(d.gain))) wrong('a gain that is not an object ({ energy?, stress?, text? })');
+  if (d.cost != null && typeof d.cost !== 'object') wrong('a cost that is not an object ({ energy?, cash?, personal? })');
+  if (d.options != null && !Array.isArray(d.options)) wrong('options that are not a list');
+  for (const o of d.options ?? []) {
+    if (typeof o?.id !== 'string' || typeof o.label !== 'string') wrong('an option without an id and a label');
+    if (typeof o.enabled !== 'boolean') wrong(`an option ("${o.id}") without enabled: true | false`);
+  }
+}
+
 /** One activity as the interface shows it (see ActivityView in types.js). */
 function view(state, activity, v, env, phone) {
   const d = activity.describe(state, v, env) ?? {};
+  if (config.strict) checkDescription(activity, d);
   const cost = { energy: Math.max(0, num(d.cost?.energy)), cash: Math.max(0, Math.round(num(d.cost?.cash))), personal: Math.max(0, Math.round(num(d.cost?.personal))) };
   let enabled = d.enabled !== false;
   let reason = d.reason;
@@ -84,6 +100,8 @@ function view(state, activity, v, env, phone) {
     call: callable(state, activity) || undefined,
   };
   for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key];
+  // Options are copied without their undefined fields, so `'reason' in option` means what it says.
+  if (out.options) out.options = out.options.map((o) => Object.fromEntries(Object.entries(o).filter(([, value]) => value !== undefined)));
   return out;
 }
 

@@ -271,7 +271,7 @@ export const venueActivities = [
         enabled: watched,
         reason: watched ? undefined : 'Nobody is looking at you. Keep it that way.',
         tone: 'neutral',
-        gain: 'Less scrutiny',
+        gain: { text: 'Less scrutiny' },
       };
     },
     run: (state) => {

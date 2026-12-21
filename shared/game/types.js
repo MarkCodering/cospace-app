@@ -298,7 +298,7 @@ export {};
  * @property {number} gateTold the stage whose gate was last announced
  * @property {number} rentFreeUntil the week HQ rent starts after a move (instead of a deposit)
  * @property {Ledger} week this week's money by category
- * @property {Ledger} ledger lifetime money by category
+ * @property {Ledger & { net: number }} ledger last week's money by category, closed by the tick (`net`: in minus out)
  * @property {{ week: number, cash: number, valuation: number, revenue: number, costs: number, net: number }[]} history one row a week, capped [CAPS.history]
  */
 /**
@@ -598,13 +598,13 @@ export {};
  *   | { kind: 'toast', text: string, tone: Tone }
  *   | { kind: 'news', item: NewsItem }
  *   | { kind: 'modal', modal: ModalSpec }                    // `modal.pending` says whether it waits for `event/choose`
- *   | { kind: 'modalClosed', id: string, reason: 'answered' | 'expired' | 'dropped' | 'withdrawn', choice?: string }
+ *   | { kind: 'modalClosed', id: string, reason: 'answered' | 'expired' | 'crowded' | 'withdrawn', choice?: string | null }  // crowded: the pending list was full (CAPS.pending), the oldest was answered with its fallback
  *   | { kind: 'duel', phase: 'start' }                       // read `state.duel`
  *   | { kind: 'duel', phase: 'update', move: string, delta: number, text: string, hit: boolean }
  *   | { kind: 'duel', phase: 'end', result: DuelResult & { kind: string, handler: string, title: string, opponent: string, opponentId: string, portrait: number, text: string, cancelled?: boolean } }
  *   | { kind: 'sound', id: SoundId }
- *   | { kind: 'celebrate', what: string, [data: string]: any }   // 'stage', 'launch', 'round', 'ipo', …
- *   | { kind: 'world', change: string, [data: string]: any }     // 'company', 'hq', 'gate', 'lab', 'facility', 'channels', 'markers'
+ *   | { kind: 'celebrate', what: string, [data: string]: any }   // today: 'stage' {stage}, 'launch' {venue}, 'round' {round}, 'ipo', 'choice' {choice}
+ *   | { kind: 'world', change: string, [data: string]: any }     // today: 'hq' {venue}, 'gate' {venue}, 'lab' {venue}, 'facility' {venue, kind, closed?}, 'channels' {channel, level, district}, 'markers'
  *   | { kind: 'mission', id: string, state: 'active' | 'done' | 'failed' }
  *   | { kind: 'save' }                                        // a good moment to save
  * )} OutboxItem
@@ -658,6 +658,7 @@ export {};
  * @property {Grade} [floor] the result is never worse than this
  * @property {Grade} [cap] nor better than this (a phone call is capped at 'pass' by the venues system)
  * @property {{ by: string, skill: number }} [delegate] an executive who can finish it (`duel/delegate`)
+ * @property {boolean} [call] by phone (set by the venues system for `venue/call`, together with `cap: 'pass'`)
  */
 /**
  * A move in the hand.
@@ -677,7 +678,7 @@ export {};
  * @property {{ id: string, name: string, role: string, portrait: number, tastes: Record<Taste, number>, known: Taste[], toughness: number }} opponent show only the `known` tastes
  * @property {string} stakes
  * @property {object} context
- * @property {DuelMove[]} evidence
+ * @property {{ id: string, label: string, hint: string, taste: Taste, stat: Stat, risk: 'safe', power: number }[]} evidence the extra moves of the spec (ids prefixed `evidence:`); each can be played once
  * @property {Grade | null} floor
  * @property {Grade | null} cap
  * @property {{ by: string, skill: number } | null} delegate
@@ -730,9 +731,9 @@ export {};
  * @property {string} [reason] why not, when disabled
  * @property {Tone} tone
  * @property {string} [badge] a short marker ("new", "3 waiting")
- * @property {{ id: string, label: string, hint?: string, enabled: boolean, reason?: string, cost?: object }[]} [options] pick one with `payload.option`
+ * @property {{ id: string, label: string, hint?: string, enabled: boolean, reason?: string, cost?: { cash?: number, personal?: number, energy?: number } }[]} [options] pick one with `payload.option`; `reason` says why a disabled one is
  * @property {boolean} [needsOption] `venue/do` is refused without `payload.option` (otherwise the first enabled option is the default)
- * @property {{ energy?: number, stress?: number }} [gain] what it gives back
+ * @property {{ energy?: number, stress?: number, text?: string }} [gain] what it gives back: numbers the interface can draw, or a few words (`text`)
  * @property {number} [pushThrough] energy missing: doing it anyway costs this much stress
  * @property {boolean} [call] can also be done by phone (`venue/call`)
  */
@@ -746,7 +747,7 @@ export {};
  * @property {boolean} [call] false: never by phone, even in a phone group (meet, deal, recruit)
  * @property {(state: GameState, venue: Venue, env: Env) => boolean} where is it offered at this venue (pure)
  * @property {(state: GameState, venue: Venue, env: Env) => { label: string, hint?: string, cost?: { energy?: number, cash?: number, personal?: number },
- *   enabled?: boolean, reason?: string, tone?: Tone, badge?: string, options?: object[], needsOption?: boolean, gain?: object }} describe pure: no dice, no writes
+ *   enabled?: boolean, reason?: string, tone?: Tone, badge?: string, options?: object[], needsOption?: boolean, gain?: { energy?: number, stress?: number, text?: string } }} describe pure: no dice, no writes
  * @property {(state: GameState, venue: Venue, payload: { option?: string }, env: Env) => ActionResult | void} run do it; do NOT charge the cost on the label
  */
 
@@ -818,7 +819,7 @@ export {};
  * @property {(state: GameState) => void} migrate fill in what an older save lacks (called by deserialize)
  * @property {(state: GameState, payload: CreateCompanyPayload) => string | void} [checkCreate] a sentence refuses the creation
  * @property {(state: GameState, payload: CreateCompanyPayload) => void} [onCompanyCreated] create the system's slice of the company
- * @property {(state: GameState, kind: 'ngPlus' | 'again') => object | void} [carry] what a restart keeps (handed to `init` as `options.carry[id]`)
+ * @property {(state: GameState, kind: 'ngPlus' | 'again') => object | void} [carry] what a restart keeps: every system's fields are merged into one flat object, handed to every `init` as `options.carry` (use distinct field names)
  * @property {(state: GameState, t: TickInfo) => void} [tick] one week, in registry order
  * @property {(state: GameState, batch: Happening[]) => void} [onHappenings] after an action and at the end of a tick
  * @property {(state: GameState, stage: number, options: { headStart?: boolean, debug?: boolean }) => void} [setup] make the slice look like a company at the start of `stage`

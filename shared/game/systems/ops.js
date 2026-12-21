@@ -216,7 +216,9 @@ function close(state, action) {
 }
 
 export const actions = {
+  /** `ops/open { kind, venue, mode? }`: open a facility (FACILITY_KINDS) at a venue; `mode` 'rent' (default) or 'buy'. Result: `{ facility, rentPerWeek, price }`. */
   'ops/open': open,
+  /** `ops/close { id }`: close a facility (a bought one is sold for part of its price). */
   'ops/close': close,
 };
 
