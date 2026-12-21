@@ -11,9 +11,9 @@
 import { STAGES, UNLOCKS, CAPS, MAX_STAGE, METRICS, TRAVEL_MODES } from './constants.js';
 import { venue, venueDistance, TRAVEL } from './data/venues.js';
 import { BRANDS } from './data/brands.js';
-import { round, own } from './kit.js';
+import { round } from './kit.js';
 import { PUBLIC_VERSION, PUBLIC_LIMITS, cleanText } from './public.js';
-import { table, hooks, system } from './registry.js';
+import { table, hooks } from './registry.js';
 import { createGame } from './state.js';
 import { RICH_NPCS } from './data/people.js';
 import { INVESTORS } from './data/investors.js';
@@ -29,6 +29,7 @@ import * as rivals from './systems/rivals.js';
 import * as lab from './systems/lab.js';
 import * as story from './systems/story.js';
 import * as venues from './systems/venues.js';
+import * as duel from './duel.js';
 
 import { calendar } from './format.js';
 
@@ -93,12 +94,13 @@ export function stageInfo(state) {
 
 /**
  * Progress toward the next stage gate.
- * @returns {{ stage: number|null, name: string, ready: boolean, progress: number, text: string, venue: string|null, venueName: string, deposit: number }}
+ * @returns {{ stage: number|null, name: string, ready: boolean, progress: number, text: string, venue: string|null, venueName: string, rent: number, capacity: number, unlocks: string[], reachedWeek: number|null }}
  *   `stage` is the next stage (null at the top), `progress` 0..1, `text` the gate in words,
- *   `venue` where the lease is signed once `ready`.
+ *   `venue` where the lease is signed once `ready` (a gate stays reached once it was reached),
+ *   `rent` and `capacity` of the next HQ, `unlocks` what the next stage opens (keys of UNLOCKS).
  */
 export function stageProgress(state) {
-  if (!has(state)) return { stage: null, name: STAGES[0].name, ready: false, progress: 0, text: '', venue: null, venueName: '', deposit: 0 };
+  if (!has(state)) return { stage: null, name: STAGES[0].name, ready: false, progress: 0, text: '', venue: null, venueName: '', rent: 0, capacity: 0, unlocks: [], reachedWeek: null };
   const gate = finance.stageGate(state);
   return { ...gate, venueName: gate.venue ? venue(gate.venue).name : '' };
 }
@@ -138,12 +140,15 @@ export const objectives = (state) => story.objectives(state);
 /** Every mission with its state. */
 export const missions = (state) => story.missionViews(state);
 /** Nova's current tip (`{ id, text, app, venue }`) or null before she exists. */
-export const novaTip = (state, env) => story.novaTip(state, env);
+export const novaTip = (state) => story.novaTip(state);
 
 // ----------------------------------------------------------------- places ---
 
 /** What can be done at a venue now (see systems/venues.js for the shape). `env`: `{ night }`. */
 export const activitiesAt = (state, venueId, env) => venues.activitiesAt(state, venueId, env);
+
+/** The duel kinds a duel spec may name (ids of the move decks). */
+export const duelKinds = () => duel.kinds();
 
 // ----------------------------------------------------------------- alerts ---
 
@@ -403,7 +408,7 @@ function BASE() {
     netWorth, personalWealth, pmf, teamSize, hqCapacity, payrollPerWeek, buildPointsPerWeek, features, stageInfo, stageProgress,
     unlocked, scrutinyLevel, economy, investors, boardControl, conflicts, race, energy, objectives, missions, novaTip, activitiesAt,
     alerts, blockingModal, inbox, explain, travelWeeks, cabFare, trip, rides, whereabouts, computeRichList, rank, richList, summary,
-    publicSnapshot, calendar,
+    publicSnapshot, calendar, duelKinds,
   };
 }
 

@@ -7,7 +7,7 @@
 // deepens it): what is final is the slice shape, the two actions, the
 // activity id and the reader names.
 
-import { CAPS, FACILITY_KINDS, FACILITY_MODES } from '../constants.js';
+import { CAPS, FACILITY_KINDS, FACILITY_MODES, UNLOCKS } from '../constants.js';
 import { venue, VENUES } from '../data/venues.js';
 import { district } from '../data/districts.js';
 import { industry } from '../data/industries.js';

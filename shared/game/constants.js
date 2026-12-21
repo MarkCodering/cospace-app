@@ -53,7 +53,7 @@ export const LAUNCH_VENUES = ['social', 'hackathon', 'keynote'];
 /** Where a news item comes from. Display names of the press outlet and the social app are in data/brands.js. */
 export const NEWS_SOURCES = ['press', 'social', 'nova', 'system'];
 export const TONES = ['good', 'bad', 'warn', 'info', 'neutral'];
-export const MODAL_TYPES = ['event', 'story', 'stage', 'board', 'offer', 'ending', 'burnout', 'insolvency', 'result'];
+export const MODAL_TYPES = ['event', 'story', 'stage', 'board', 'offer', 'ending', 'burnout', 'insolvency', 'result', 'quarter'];
 export const OUTBOX_KINDS = ['toast', 'news', 'modal', 'modalClosed', 'duel', 'sound', 'celebrate', 'world', 'mission', 'save'];
 /** Sound cue ids an outbox `sound` item may carry (the audio module decides what each sounds like). */
 export const SOUNDS = [

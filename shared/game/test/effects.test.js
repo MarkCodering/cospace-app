@@ -69,13 +69,14 @@ test('every effect in the table does what it says', () => {
   delta(() => selectors.teamSize(s), { layoff: 0.2 }, (after, before) => after < before);
   apply({ mission: 'seven-weeks' });
   apply({ event: EVENTS[0].id });
-  delta(() => s.news.length, { news: { source: 'ledger', text: 'A test headline.', tone: 'neutral' } }, (after, before) => after >= before);
+  delta(() => s.news.length, { news: { source: 'press', text: 'A test headline.', tone: 'neutral' } }, (after, before) => after >= before);
   assert.equal(s.news[0].text, 'A test headline.');
   apply({ news: 'no-such-template' });
   drainOutbox(s);
   apply({ toast: 'Hello there', tone: 'good' });
   assert.ok(s.outbox.some((o) => o.kind === 'toast' && o.text === 'Hello there' && o.tone === 'good'));
-  apply({ happen: ['test.happened', { n: 1 }] });
+  apply({ happen: ['founder.did', { what: 'test' }] });
+  assert.throws(() => apply({ happen: ['test.unregistered', {}] }), /not registered/);
   const cash = c.cash;
   apply({ chance: 1, then: [{ cash: 10 }], else: [{ cash: -10 }] });
   apply({ chance: 0, then: [{ cash: -10 }], else: [{ cash: 10 }] });
