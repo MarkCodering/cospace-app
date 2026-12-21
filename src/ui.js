@@ -62,7 +62,7 @@ export function initLobby({ onJoin, onCreate }) {
   const identity = () => {
     const who = name.value.trim();
     if (!who) {
-      showLobbyError('Tell us your name first.');
+      showLobbyError('Give your founder a name first.');
       name.focus();
       return null;
     }
@@ -78,7 +78,7 @@ export function initLobby({ onJoin, onCreate }) {
     if (!me) return;
     const value = cleanCode(code.value);
     if (value.length < 4) {
-      showLobbyError('Enter the invitation code a friend shared with you.');
+      showLobbyError('Enter the city code another founder shared with you.');
       code.focus();
       return;
     }
@@ -100,7 +100,7 @@ export function showLobbyError(message) {
 export function setLobbyBusy(busy, label) {
   $('join').disabled = busy;
   $('create').disabled = busy;
-  $('join').textContent = busy ? (label ?? 'Opening the door…') : 'Enter the room';
+  $('join').textContent = busy ? (label ?? 'Opening the garage door…') : 'Join a city';
 }
 
 export function enterRoomUi() {

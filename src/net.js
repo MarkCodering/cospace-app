@@ -55,7 +55,7 @@ export class Net {
       ws.addEventListener('close', () => {
         if (this.ws !== ws) return; // superseded by a newer connection
         if (opened) this.#emit('close', {});
-        else reject(new Error('Could not reach the CoSpace server.'));
+        else reject(new Error('Could not reach the Rise of Unicorns server.'));
       });
       ws.addEventListener('error', () => {});
     });

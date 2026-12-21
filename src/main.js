@@ -19,6 +19,7 @@ import { Rtc } from './rtc.js';
 import { Tv } from './tv.js';
 import { mediaLabel } from '../shared/media.js';
 import * as ui from './ui.js';
+import { initGame } from './game/index.js';
 
 const WALK_SPEED = 2.9;
 const RUN_SPEED = 5.4;
@@ -28,10 +29,10 @@ const SEAT_REACH = 1.15;
 const COUCH_VIEW = { alpha: -Math.PI / 2, beta: 1.37, radius: 5.4 };
 
 const ERRORS = {
-  'bad-code': 'That invitation code does not match any room. Check it with whoever invited you.',
-  'room-full': 'That room is full right now. Try again in a bit.',
+  'bad-code': 'That city code does not match any city. Check it with whoever invited you.',
+  'room-full': 'That city is full right now. Try again in a bit.',
   'rate-limited': 'Too many wrong codes. Wait a minute, then try again.',
-  'create-disabled': 'New rooms are switched off on this server. Ask the host for an invitation code.',
+  'create-disabled': 'Founding new cities is switched off on this server. Ask the host for a city code.',
 };
 
 // ---------------------------------------------------------------- boot ---
@@ -52,19 +53,36 @@ try {
   monitor.setClock(() => sky.clock());
 } catch (err) {
   console.error(err);
-  ui.fatal('CoSpace needs WebGL 2 to draw the house, and this browser would not start it.');
+  ui.fatal('Rise of Unicorns needs WebGL 2 to draw the city, and this browser would not start it.');
   throw err;
 }
 const { scene, engine, camera } = stage;
 const controls = new Controls(scene, document.getElementById('joystick'));
 const net = new Net();
 let drive;
+let bayWorld;
+/** The game layer (src/game): the company simulation, its interface and the city around the house. */
+let game;
 buildBay(stage, sky)
   .then((bay) => {
     const map = initMap(stage, controls);
     drive = initDrive(stage, controls, house, bay, map);
+    bayWorld = bay;
+    attachCity({ bay, map, drive });
   })
-  .catch((err) => console.warn('[cospace] Using fallback landscape', err));
+  .catch((err) => {
+    console.warn('[cospace] Using fallback landscape', err);
+    gameHook('cityFailed', err); // travel falls back to rides without the 3D city
+  });
+
+/** Hand the loaded city to the game. Kept apart so a game fault is never reported as a missing city. */
+function attachCity(city) {
+  try {
+    game?.attachCity(city);
+  } catch (err) {
+    console.error('[game] The city layer failed to start', err);
+  }
+}
 
 /** @type {{ id: string, code: string, roomName: string, me: Avatar, peers: Map<string, {avatar: Avatar, name: string, color: string, mic: boolean}>, rtc: Rtc, presenter: {id: string, streamId: string} | null } | null} */
 let room = null;
@@ -176,6 +194,24 @@ ui.tv.init({
   isOn: tvIsOn,
 });
 
+// ---------------------------------------------------------------- game ---
+
+try {
+  game = initGame({ stage, controls, house, monitor, sky, net, ui, tv, getRoom: () => room });
+} catch (err) {
+  console.error('[game] The game layer failed to start', err);
+}
+
+/** Run one of the game's hooks without letting a fault in it stop the house. */
+function gameHook(name, ...args) {
+  try {
+    return game?.[name]?.(...args);
+  } catch (err) {
+    console.error(`[game] ${name} failed`, err);
+    return undefined;
+  }
+}
+
 // --------------------------------------------------------------- lobby ---
 
 async function knock(message) {
@@ -260,7 +296,7 @@ net.on('error', ({ reason }) => {
   if (room) {
     // We were inside and tried to get back in after a dropped connection.
     reconnecting = false;
-    ui.toast('Could not get back into the room. Taking you to the door…', 2500);
+    ui.toast('Could not get back into the city. Taking you to the lobby…', 2500);
     setTimeout(() => location.assign(location.pathname), 2500);
     return;
   }
@@ -308,11 +344,13 @@ net.on('joined', (msg) => {
   params.set('code', room.code);
   history.replaceState(null, '', `?${params}`);
 
+  const city = { id: msg.id, code: msg.code, roomName: msg.roomName, name: msg.you.name, color: msg.you.color, peers: msg.peers, now: msg.now, rejoin };
   if (rejoin) {
     reconnecting = false;
     lastSent = null; // push our position to everyone again
-    ui.toast('Back in the room');
+    ui.toast('Back in the city');
     if (hadMic) setMic(true); // a dropped connection should not mute you
+    gameHook('enterCity', city);
     return;
   }
 
@@ -320,7 +358,7 @@ net.on('joined', (msg) => {
   ui.chatSystem(
     msg.peers.length
       ? `You joined ${msg.roomName}. ${msg.peers.length === 1 ? `${msg.peers[0].name} is here.` : `${msg.peers.length} others are here.`}`
-      : `Welcome to ${msg.roomName}. Share the code ${msg.code} to bring friends in.`,
+      : `Welcome to ${msg.roomName}. Share the city code ${msg.code} to bring other founders in.`,
   );
   announceSky(msg.sky, msg.you.name);
   if (tv.item) ui.chatSystem(`The TV is on: ${tv.view().title}.`);
@@ -330,6 +368,7 @@ net.on('joined', (msg) => {
     controls.enabled = true;
   });
   watchPerformance();
+  gameHook('enterCity', city);
 });
 
 /** Say whose clock the light in the house follows, when it is not your own. */
@@ -514,6 +553,7 @@ ui.initHud({
     if (!room || !controls.enabled) return;
     const me = room.me;
     if (me.anim === 2) return stand();
+    if (gameHook('interact', me)) return; // a game hotspot (the garage laptop, the bed…) took the key
     const i = nearestSeat();
     if (i < 0) return;
     controls.destination = null;
@@ -552,9 +592,9 @@ ui.initHud({
     const link = `${location.origin}${location.pathname}?code=${room.code}`;
     try {
       await navigator.clipboard.writeText(link);
-      ui.toast('Invite link copied. Send it to a friend.');
+      ui.toast('Invite link copied. Send it to another founder.');
     } catch {
-      ui.toast(`Invitation code: ${room.code}`, 6000);
+      ui.toast(`City code: ${room.code}`, 6000);
     }
   },
 
@@ -576,6 +616,7 @@ scene.onBeforeRenderObservable.add(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
   sky.update(dt);
   monitor.update(dt);
+  gameHook('frame', dt);
   if (!room) return;
   const me = room.me;
 
@@ -669,8 +710,10 @@ scene.onBeforeRenderObservable.add(() => {
 
     if (me.anim === 2) ui.setPrompt('Stand up  ·  E');
     else {
-      const i = controls.enabled ? nearestSeat() : -1;
-      ui.setPrompt(i >= 0 ? `Sit at ${SEATS[i].label}  ·  E` : null);
+      // Game hotspots come before seats: the prompt names whatever E would do.
+      const hint = controls.enabled ? gameHook('prompt', me) : null;
+      const i = !hint && controls.enabled ? nearestSeat() : -1;
+      ui.setPrompt(hint || (i >= 0 ? `Sit at ${SEATS[i].label}  ·  E` : null));
     }
 
     const mine = room.rtc.isSpeaking(room.id);
@@ -710,4 +753,5 @@ function watchPerformance() {
 }
 
 // Handy when poking at the app from the console.
-window.cospace = { stage, house, monitor, sky, tv, get room() { return room; }, get drive() { return drive; } };
+window.cospace = { stage, house, monitor, sky, tv, game, get room() { return room; }, get drive() { return drive; }, get bay() { return bayWorld; } };
+window.rou = game;

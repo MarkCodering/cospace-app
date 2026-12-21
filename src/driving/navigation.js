@@ -83,7 +83,7 @@ export function navigationMap(network,land) {
       ctx.font = '600 '+Math.ceil(17/size)+'px system-ui';
       ctx.fillStyle = '#b6d6df';
       ctx.textAlign = 'center';
-      ctx.fillText('SAN FRANCISCO BAY',clamp(x+400,-100,1100),-862);
+      ctx.fillText('SAN VENTURO BAY',clamp(x+400,-100,1100),-862);
     }
     ctx.translate(pos[0],-pos[1]);
     ctx.rotate(trip.yaw);

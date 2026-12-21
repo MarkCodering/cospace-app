@@ -168,10 +168,10 @@ export function makeVehicle(scene,house,taxi = false) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#c73a31';
   ctx.font = 'italic bold 52px Georgia';
-  ctx.fillText('California',256,56);
+  ctx.fillText('San Venturo',256,56);
   ctx.fillStyle = '#162d4e';
   ctx.font = 'bold 117px monospace';
-  ctx.fillText(taxi?'7BAY104':'8CSP360',256,178);
+  ctx.fillText(taxi?'7BAY104':'8ROU360',256,178);
   plate.update(true);
   const m = {
     rubber,

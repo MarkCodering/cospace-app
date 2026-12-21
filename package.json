@@ -1,8 +1,8 @@
 {
-  "name": "cospace",
+  "name": "rise-of-unicorns",
   "version": "0.1.0",
   "private": true,
-  "description": "A warm, cinematic mini co-working space in the browser. Invite-only rooms, realtime presence, voice, chat and a huge shared monitor.",
+  "description": "Rise of Unicorns: Race to Singularity. A non-violent open-world startup game in the browser: one founder, one garage, one shared city and ten in-game years to win the race to superintelligence.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -14,7 +14,7 @@
     "dev:server": "node --watch server/index.js",
     "build": "vite build",
     "start": "node server/index.js",
-    "test": "node --test"
+    "test": "node --test \"test/**/*.test.js\" \"shared/**/*.test.js\" \"src/**/*.test.js\""
   },
   "dependencies": {
     "ws": "^8.23.1"
