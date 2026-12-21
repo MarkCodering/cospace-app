@@ -208,6 +208,20 @@ h1 {
   text-wrap: balance;
 }
 
+/* The game's title, sized to stay on one line of the lobby card. */
+#title {
+  font-size: clamp(36px, 10.2vw, 46px);
+}
+
+.subtitle {
+  margin: 6px 0 0;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 20px;
+  line-height: 1.2;
+  color: var(--amber-hot);
+}
+
 .lede {
   margin: 12px 0 24px;
   font-family: var(--serif);
@@ -367,6 +381,20 @@ button:disabled {
   font-size: 12.5px;
   color: var(--ink-faint);
   text-wrap: pretty;
+}
+
+/* The studio credit: in the bottom letterbox bar, like the last line of a title card. */
+.credit {
+  position: fixed;
+  right: clamp(20px, 3vw, 54px);
+  bottom: calc(4.5vh - 8px);
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
 }
 
 /* ------------------------------------------------------------------ HUD -- */
@@ -1245,6 +1273,13 @@ body.tv-theater .dock:focus-within {
   h1 {
     font-size: 40px;
   }
+  #title {
+    font-size: clamp(36px, 10.2vw, 40px);
+  }
+  .subtitle {
+    margin-top: 5px;
+    font-size: 18px;
+  }
   .lede {
     margin: 8px 0 16px;
     font-size: 15.5px;
@@ -1278,6 +1313,11 @@ body.tv-theater .dock:focus-within {
   }
   .card {
     padding: 26px 22px 22px;
+  }
+  .credit {
+    position: static;
+    flex: none;
+    margin-top: 14px;
   }
   .people,
   .help {

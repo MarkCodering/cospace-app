@@ -68,7 +68,7 @@ test('creating a room yields a code that friends can join with', async () => {
   host.send({ t: 'create', name: 'Mark', color: '#aa5533' });
   const joined = await host.next('joined');
   assert.match(joined.code, /^[A-HJKMNP-Z2-9]{6}$/);
-  assert.equal(joined.roomName, "Mark's space");
+  assert.equal(joined.roomName, "Mark's city");
   assert.deepEqual(joined.peers, []);
 
   const friend = await connect();
@@ -111,6 +111,7 @@ test('only one person presents on the big monitor at a time', async () => {
   const a = await connect();
   a.send({ t: 'join', code: 'WARM42', name: 'A' });
   const ja = await a.next('joined');
+  assert.equal(ja.roomName, 'San Venturo Bay', 'a permanent city is named after the bay');
   const b = await connect();
   b.send({ t: 'join', code: 'WARM42', name: 'B' });
   await b.next('joined');

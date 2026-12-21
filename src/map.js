@@ -5,23 +5,23 @@ import { at, SITE } from './scene/bay/projection.js';
 
 const VIEWS = [
   ['Downtown', [-122.401,37.7932,54], [-122.3736,37.7976,1020]],
-  ['Bay Bridge', [-122.3777,37.7984,48], [-122.3624,37.784,550]],
-  ['Golden Gate', [-122.4795,37.8198,92], [-122.458,37.827,505]],
+  ['Oakline Span', [-122.3777,37.7984,48], [-122.3624,37.784,550]],
+  ['Golden Span', [-122.4795,37.8198,92], [-122.458,37.827,505]],
   ['The bay', [-122.412,37.812,10], [-122.405,37.748,8980]],
 ];
 
 const LABELS = [
-  ['CoSpace', SITE.lon, SITE.lat, SITE.elevation + 7],
-  ['Golden Gate Bridge', -122.4795,37.8198,106],
-  ['Bay Bridge', -122.3778,37.7982,87],
-  ['Salesforce Tower', -122.39691,37.78979,331],
-  ['Transamerica Pyramid', -122.402775,37.79518,265],
-  ['Ferry Building', -122.39349,37.79553,75],
-  ['Alcatraz', -122.423,37.827,42],
-  ['Treasure Island', -122.3705,37.824,10],
-  ['Angel Island', -122.432,37.86,225],
-  ['Oakland', -122.272,37.804,75],
-  ['Golden Gate Park', -122.478,37.769,75],
+  ["Uncle Ray's Garage", SITE.lon, SITE.lat, SITE.elevation + 7],
+  ['The Golden Span', -122.4795,37.8198,106],
+  ['The Oakline Span', -122.3778,37.7982,87],
+  ['The Unicorn Tower', -122.39691,37.78979,331],
+  ['The Spire', -122.402775,37.79518,265],
+  ['Ferry Hall', -122.39349,37.79553,75],
+  ['Fogwatch Island', -122.423,37.827,42],
+  ['Tidewater Island', -122.3705,37.824,10],
+  ['Lookout Island', -122.432,37.86,225],
+  ['Oakline', -122.272,37.804,75],
+  ['Redwood Commons', -122.478,37.769,75],
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -128,7 +128,7 @@ export function initMap(stage, controls) {
     document.body.classList.add('mapping');
     $('lobby').inert = $('hud').inert = true;
     panel.hidden = false;
-    $('map-close').textContent = previous.mode === 'lobby' ? 'Back to lobby' : 'Back to house';
+    $('map-close').textContent = previous.mode === 'lobby' ? 'Back to lobby' : "Back to Ray's";
     show(0, true);
     $('map-close').focus({ preventScroll: true });
   }

@@ -345,12 +345,12 @@ function buildSigns(scene) {
     return plane;
   };
   const S = L.SIGN;
-  sign('sign-name', T.lettering(scene, 'name', 1024, 384, [['Mark Chen', 150, 600, 'serif'], ['Mindify AI', 92, 500, 'sans', '#ffd2a0']], { mark: true }), 2.75, 1.03, S.x, 0.62, S.z - S.d / 2 - 0.012);
+  sign('sign-name', T.lettering(scene, 'name', 1024, 384, [["Uncle Ray's", 120, 600, 'serif'], ['Garage', 92, 500, 'sans', '#ffd2a0']], { mark: true }), 2.75, 1.03, S.x, 0.62, S.z - S.d / 2 - 0.012);
   // On the pier by the front door.
   sign('sign-motto', T.lettering(scene, 'motto', 512, 512, [['Build.', 104, 500, 'serif'], ['Learn.', 104, 500, 'serif'], ['Iterate.', 104, 500, 'serif']]), 1.2, 1.2, 8.4, 1.55, Z0 - 0.152);
   // The mark, upstairs, on the concrete between the study and the landing.
   sign('sign-mark', T.markTexture(scene), 1.7, 1.7, -1, Y1 + 1.8, Z0 - 0.152, 0, 1.3);
-  sign('sign-hyrox', T.lettering(scene, 'hyrox', 1024, 256, [['HYROX', 200, 800, 'sans', '#fff6c8']], { glow: '#f2c230' }), 3.2, 0.8, -12.2, 2.78, Z1 - 0.012);
+  sign('sign-hyrox', T.lettering(scene, 'hyrox', 1024, 256, [['GRIT', 200, 800, 'sans', '#fff6c8']], { glow: '#f2c230' }), 3.2, 0.8, -12.2, 2.78, Z1 - 0.012);
 }
 
 /** Pools and streaks of lamp light painted onto the surfaces beneath them. */

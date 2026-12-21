@@ -4,9 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1a0f0a" />
-    <meta name="description" content="An invite-only house on the hill, in your browser. Walk the rooms with friends, talk, and watch films together on the big screen." />
-    <title>CoSpace</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a0f0a'/%3E%3Ccircle cx='16' cy='17' r='8' fill='%23f0a25c'/%3E%3Crect x='4' y='17' width='24' height='11' fill='%231a0f0a'/%3E%3Crect x='6' y='19' width='20' height='2' rx='1' fill='%23f0a25c'/%3E%3C/svg%3E" />
+    <meta name="description" content="Rise of Unicorns: Race to Singularity. A non-violent open-world startup game in your browser. Start in Uncle Ray's garage, build a company across San Venturo Bay and win the race to superintelligence." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Rise of Unicorns" />
+    <meta property="og:title" content="Rise of Unicorns: Race to Singularity" />
+    <meta property="og:description" content="From garage to godlike. One founder, one garage, one city and ten years to out-build every rival and win the race to superintelligence." />
+    <title>Rise of Unicorns: Race to Singularity</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a0f0a'/%3E%3Cpath d='M7 27 15.5 23.5 25 5Z' fill='%23f0a25c'/%3E%3Cpath d='M11 19.5 19 23M14.5 14 21.5 17M18 9 23.5 11.5' stroke='%231a0f0a' stroke-width='1.7'/%3E%3Cpath d='M9.5 4 10.8 7.7 14.5 9 10.8 10.3 9.5 14 8.2 10.3 4.5 9 8.2 7.7Z' fill='%23ffcf8f'/%3E%3C/svg%3E" />
   </head>
   <body>
     <!-- The TV's real player. It sits behind the canvas and shows through the screen in the 3D room. -->
@@ -15,21 +19,22 @@
       <p class="tv-note" hidden></p>
     </div>
 
-    <canvas id="stage" aria-label="The house" tabindex="0"></canvas>
+    <canvas id="stage" aria-label="Uncle Ray's place in San Venturo Bay" tabindex="0"></canvas>
 
     <!-- Letterbox bars: on while you are at the door, they slide away as you walk in. -->
     <div class="bars" aria-hidden="true"><i></i><i></i></div>
 
     <main id="lobby">
       <section class="card" aria-labelledby="title">
-        <p class="eyebrow">Invite only</p>
-        <h1 id="title">CoSpace</h1>
-        <p class="lede">A house on Telegraph Hill overlooking San Francisco Bay. Meet friends on the roof terrace or settle in for a film together.</p>
+        <p class="eyebrow">From garage to godlike.</p>
+        <h1 id="title">Rise of Unicorns</h1>
+        <p class="subtitle">Race to Singularity</p>
+        <p class="lede">You have a laptop, Uncle Ray's garage and ten years. Out-build every rival in San Venturo Bay and win the race to superintelligence.</p>
 
         <form id="join-form" novalidate>
           <div class="field">
-            <label for="name">Your name</label>
-            <input id="name" name="name" type="text" maxlength="20" autocomplete="nickname" placeholder="What should we call you?" required />
+            <label for="name">Founder name</label>
+            <input id="name" name="name" type="text" maxlength="20" autocomplete="nickname" placeholder="What should investors call you?" required />
           </div>
 
           <fieldset class="field swatches">
@@ -38,28 +43,29 @@
           </fieldset>
 
           <div class="field">
-            <label for="code">Invitation code</label>
+            <label for="code">City code</label>
             <input id="code" name="code" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="6 characters" />
           </div>
 
           <p id="error" class="error" role="alert" hidden></p>
 
-          <button id="join" class="primary" type="submit">Enter the room</button>
+          <button id="join" class="primary" type="submit">Join a city</button>
         </form>
 
         <div class="divider"><span>no code yet?</span></div>
-        <button id="create" class="ghost" type="button">Open a new room and get a code</button>
-        <p class="fine">Rooms hold a dozen people. Voice and screen sharing go directly between your browsers.</p>
+        <button id="create" class="ghost" type="button">Found a new city</button>
+        <p class="fine">Voice and screen sharing go directly between browsers.</p>
       </section>
       <div class="city-launch">
         <button id="map-lobby" class="map-launch" type="button" aria-controls="map" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>3D map</button>
         <button id="drive-lobby" class="map-launch ride-launch" type="button" aria-controls="drive" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 2.6-6h12.8l2.6 6v7H3zM3 11h18M6 14h2m8 0h2M5 18v2m14-2v2"/></svg>Drive or ride</button>
       </div>
+      <p class="credit">A Mindify AI game</p>
     </main>
 
-    <section id="map" aria-label="3D map of San Francisco Bay" hidden>
-      <div class="map-title"><p class="eyebrow">3D map</p><h2>San Francisco Bay</h2></div>
-      <button type="button" id="map-close">Back to house</button>
+    <section id="map" aria-label="3D map of San Venturo Bay" hidden>
+      <div class="map-title"><p class="eyebrow">3D map</p><h2>San Venturo Bay</h2></div>
+      <button type="button" id="map-close">Back to Ray's</button>
       <button id="map-drive" type="button" class="map-launch ride-launch" aria-controls="drive" hidden>Drive or ride</button>
       <div id="map-labels" aria-hidden="true"></div>
       <div class="map-tools" role="group" aria-label="Map controls">
@@ -72,17 +78,17 @@
         <nav id="map-views" aria-label="Map viewpoints"></nav>
         <span>Drag to orbit · Right-drag to pan · Scroll to zoom</span>
       </div>
-      <small class="map-source">DataSF · USGS, The National Map</small>
+      <small class="map-source">Map data: DataSF · USGS, The National Map</small>
     </section>
 
-    <section id="drive" aria-label="Drive through San Francisco" hidden>
-      <button id="drive-exit" class="ride-glass" type="button">Back to house</button>
+    <section id="drive" aria-label="Drive through San Venturo Bay" hidden>
+      <button id="drive-exit" class="ride-glass" type="button">Back to Ray's</button>
       <section id="ride-card" class="ride-glass" aria-labelledby="ride-title">
-        <p class="eyebrow">San Francisco · In-game ride</p>
+        <p class="eyebrow">San Venturo Bay · In-game ride</p>
         <h2 id="ride-title">Where to?</h2>
         <canvas id="route-preview" width="680" height="272" aria-label="Trip preview"></canvas>
         <div class="ride-route">
-          <div id="ride-from">CoSpace, Telegraph Hill</div>
+          <div id="ride-from">Uncle Ray's Garage, Beacon Hill</div>
           <select id="ride-to" aria-label="Destination"></select>
         </div>
         <p id="estimate"></p>
@@ -94,7 +100,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3 2 21M17 3l5 18M9 17l3-8 3 8-3-1z"/></svg>Self-driving
           </button>
           <button type="button" data-mode="waymo" aria-pressed="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5V3h6v2M3 12l3-5h12l3 5v6H3zM3 12h18M6 15h1m10 0h1M5 18v2m14-2v2"/></svg>Waymo
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5V3h6v2M3 12l3-5h12l3 5v6H3zM3 12h18M6 15h1m10 0h1M5 18v2m14-2v2"/></svg>Nova Cab
           </button>
         </div>
         <p id="ride-copy"></p>
@@ -124,7 +130,7 @@
         <div class="ride-glass" id="dashboard">
           <div id="speed"><strong id="mph">0</strong><span>mph</span></div>
           <button id="drive-auto" type="button" title="Toggle self-driving (F)" aria-pressed="true">Self-driving</button>
-          <div id="drive-taxi" hidden>Waymo ride</div>
+          <div id="drive-taxi" hidden>Nova Cab ride</div>
         </div>
         <p id="drive-hint"></p>
         <div id="pedals" hidden>
@@ -137,7 +143,7 @@
     <div id="hud" hidden>
       <header class="chip room">
         <div class="room-title">
-          <strong id="room-name">CoSpace</strong>
+          <strong id="room-name">San Venturo Bay</strong>
           <span id="room-count">1 here</span>
           <span id="room-clock" class="room-clock"></span>
         </div>
@@ -147,7 +153,7 @@
         </button>
       </header>
 
-      <ul id="people" class="chip people" aria-label="People in the room"></ul>
+      <ul id="people" class="chip people" aria-label="Founders in this city"></ul>
 
       <p id="help" class="help">
         <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or click the floor to walk, <kbd>Shift</kbd> to hurry. Drag to look. <kbd>E</kbd> sit, <kbd>V</kbd> TV, <kbd>Enter</kbd> chat.
@@ -177,7 +183,7 @@
           <span>TV</span>
           <i class="live" hidden></i>
         </button>
-        <button id="btn-map" type="button" title="Explore the Bay in 3D (G)" aria-controls="map" hidden>
+        <button id="btn-map" type="button" title="Explore San Venturo Bay in 3D (G)" aria-controls="map" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg>
           <span>Map</span>
         </button>
@@ -190,7 +196,7 @@
           <span>Theater</span>
         </button>
         <div class="emotes" role="group" aria-label="Reactions"></div>
-        <button id="btn-leave" type="button" class="leave" title="Leave the room">
+        <button id="btn-leave" type="button" class="leave" title="Leave the city">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h3.5A1.5 1.5 0 0 1 19 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 12H3m0 0 3-3m-3 3 3 3" /></svg>
           <span>Leave</span>
         </button>
@@ -261,25 +267,25 @@
             <input id="tv-volume" type="range" min="0" max="100" step="1" value="80" />
           </label>
           <button id="tv-off" type="button" class="quiet" hidden>Turn the TV off</button>
-          <p class="fine">Netflix or another app? Use Share screen and tick the box that shares the tab's sound.</p>
+          <p class="fine">Watching in another app? Use Share screen and tick the box that shares the tab's sound.</p>
         </footer>
       </aside>
 
       <div id="theater" class="theater" hidden>
         <video id="theater-video" playsinline muted></video>
         <p id="theater-caption"></p>
-        <button id="theater-close" type="button">Back to the room</button>
+        <button id="theater-close" type="button">Back to the house</button>
       </div>
     </div>
 
     <div id="tv-bar" class="tv-bar" hidden>
       <p id="tv-bar-title"></p>
-      <button id="tv-bar-close" type="button">Back to the room</button>
+      <button id="tv-bar-close" type="button">Back to the house</button>
     </div>
 
     <div id="toasts" aria-live="polite"></div>
 
-    <noscript><p class="noscript">CoSpace needs JavaScript and WebGL to run.</p></noscript>
+    <noscript><p class="noscript">Rise of Unicorns needs JavaScript and WebGL to run.</p></noscript>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

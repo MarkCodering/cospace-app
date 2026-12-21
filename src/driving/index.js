@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 const modes = {
   manual: ['Start driving', 'Steer the electric fastback with A and D. Hold W to accelerate or S to brake and reverse.'],
   auto: ['Start self-driving', 'The electric fastback follows your route. Take the wheel at any time.'],
-  waymo: ['Call Waymo', 'Ride as a passenger in a simulated robotaxi. Free in-game pickup.'],
+  waymo: ['Call a Nova Cab', 'Ride as a passenger in a simulated robotaxi. Free in-game pickup.'],
 };
 const keys = ['w','s','a','d','arrowup','arrowdown','arrowleft','arrowright',' '];
 const cameraKeys = ['alpha','beta','radius','minZ','fov','lowerBetaLimit','upperBetaLimit',
@@ -50,7 +50,7 @@ export function initDrive(stage,controls,house,bay,map) {
     origin = from?.at ?? HOME;
     originYaw = from ? trip.yaw : -Math.PI/4;
     if (from) mode = trip.taxi ? 'waymo' : trip.auto ? 'auto':'manual';
-    $('ride-from').textContent = from?.name ?? 'CoSpace, Telegraph Hill';
+    $('ride-from').textContent = from?.name ?? "Uncle Ray's Garage, Beacon Hill";
     const to = $('ride-to');
     to.replaceChildren();
     STOPS.forEach((stop,i) => {
@@ -81,7 +81,7 @@ export function initDrive(stage,controls,house,bay,map) {
     document.body.classList.add('driving');
     $('lobby').inert = $('hud').inert = true;
     $('drive').hidden = false;
-    $('drive-exit').textContent = previous.mode==='lobby'?'Back to lobby':'Back to house';
+    $('drive-exit').textContent = previous.mode==='lobby'?'Back to lobby':"Back to Ray's";
     drawMap ??= navigationMap(bay.network,bay.land);
     cameraMode = 0;
     plan();
@@ -115,12 +115,12 @@ export function initDrive(stage,controls,house,bay,map) {
   function start() {
     if (mode!=='waymo') return depart();
     change('pickup');
-    status('Waymo · In-game ride','On the way', 'Your robotaxi is pulling up to the pickup point.',
+    status('Nova Cab · In-game ride','On the way', 'Your robotaxi is pulling up to the pickup point.',
       'Cancel pickup',() => { change('plan'); preview(); });
   }
   function board() {
     change('board');
-    status('Waymo · In-game ride','Your ride is here', 'Next stop · '+trip.stop.name,'Get in',depart);
+    status('Nova Cab · In-game ride','Your ride is here', 'Next stop · '+trip.stop.name,'Get in',depart);
     $('ride-next').focus({preventScroll:true});
   }
   function depart() {
@@ -138,7 +138,7 @@ export function initDrive(stage,controls,house,bay,map) {
   }
   function arrive() {
     change('arrived');
-    status('Arrived · '+miles(trip.odometer),trip.stop.name,'Choose another destination or head back to the house.',
+    status('Arrived · '+miles(trip.odometer),trip.stop.name,"Choose another destination or head back to Uncle Ray's.",
       'Plan another ride',()=>plan(trip.stop));
     $('ride-next').focus({preventScroll:true});
   }
@@ -180,7 +180,7 @@ export function initDrive(stage,controls,house,bay,map) {
     let hint;
     if (paused) hint = 'Paused';
     else if (trip.curb) hint = 'Curb · Reverse to get back on the road';
-    else if (trip.auto) hint = trip.taxi ? 'Passenger · Waymo simulation':'Self-driving on';
+    else if (trip.auto) hint = trip.taxi ? 'Passenger · Nova Cab simulation':'Self-driving on';
     else hint = matchMedia('(pointer:coarse)').matches?'Manual drive':'W / S  Gas & brake   ·   A / D  Steer   ·   F  Self-driving';
     $('drive-hint').textContent = hint;
   }
